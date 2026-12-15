@@ -16,11 +16,19 @@ import type {
   RoomTheme,
 } from './types';
 
+export interface GameCompletionSummary {
+  outcomes: LevelOutcome[];
+  finalScore: number;
+  correctCount: number;
+  totalElapsedSeconds: number;
+  cameraMode: CameraMode;
+}
+
 export interface EngineCallbacks {
   onHudUpdate: (state: HudState) => void;
   onTeleportPulse: (active: boolean) => void;
   onLevelComplete: (outcome: LevelOutcome) => void;
-  onGameComplete: (outcomes: LevelOutcome[], finalScore: number) => void;
+  onGameComplete: (summary: GameCompletionSummary) => void;
   onAnnounce: (message: string, urgent?: boolean) => void;
 }
 
@@ -50,6 +58,7 @@ export class GameEngine {
   private phase: GamePhase = 'title';
   private currentLevelIndex = 0;
   private score = 0;
+  private totalElapsedSeconds = 0;
   private timeRemaining = PHASE_DURATION_SECONDS;
   private lastTickWholeSecond = PHASE_DURATION_SECONDS;
   private teleportElapsed = 0;
@@ -110,6 +119,7 @@ export class GameEngine {
       this.controller.setCameraMode(cameraMode);
     }
     this.score = 0;
+    this.totalElapsedSeconds = 0;
     this.currentLevelIndex = 0;
     this.outcomes = [];
     this.levelPlans = this.generateRunPlans();
@@ -164,7 +174,14 @@ export class GameEngine {
       this.controller.setEnabled(false);
       this.controller.setAvatarVisible(true);
       this.pushHud(true);
-      this.callbacks.onGameComplete([...this.outcomes], this.score);
+      const correctCount = this.outcomes.filter((o) => o.correct).length;
+      this.callbacks.onGameComplete({
+        outcomes: [...this.outcomes],
+        finalScore: this.score,
+        correctCount,
+        totalElapsedSeconds: Math.max(1, Math.round(this.totalElapsedSeconds)),
+        cameraMode: this.controller.getCameraMode(),
+      });
     }
   }
 
@@ -549,6 +566,7 @@ export class GameEngine {
       this.camera.lookAt(0, 1.0, -0.8);
     } else if (this.phase === 'study' || this.phase === 'inspect') {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      this.totalElapsedSeconds += dt;
       this.controller.update(dt, this.camera);
 
       const wholeSec = Math.ceil(this.timeRemaining);

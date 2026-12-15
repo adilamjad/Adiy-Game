@@ -1,4 +1,11 @@
-import { GameEngine } from './game/engine';
+import { GameEngine, type GameCompletionSummary } from './game/engine';
+import {
+  fetchTopLeaderboard,
+  formatElapsedTime,
+  qualifiesForLeaderboard,
+  submitLeaderboardScore,
+  type LeaderboardEntry,
+} from './game/leaderboard';
 import type { CameraMode, HudState, LevelOutcome } from './game/types';
 
 function byId<T extends Element>(id: string): T {
@@ -49,8 +56,15 @@ const livePolite = byId<HTMLDivElement>('live-polite');
 const liveAssertive = byId<HTMLDivElement>('live-assertive');
 
 const dialogStart = byId<HTMLDialogElement>('dialog-start');
+const dialogLeaderboard = byId<HTMLDialogElement>('dialog-leaderboard');
 const dialogReveal = byId<HTMLDialogElement>('dialog-reveal');
 const dialogSummary = byId<HTMLDialogElement>('dialog-summary');
+
+const btnOpenLeaderboard = byId<HTMLButtonElement>('btn-open-leaderboard');
+const btnRefreshLeaderboard = byId<HTMLButtonElement>('btn-refresh-leaderboard');
+const lbModalStatus = byId<HTMLParagraphElement>('lb-modal-status');
+const lbModalTableWrap = byId<HTMLDivElement>('lb-modal-table-wrap');
+const lbModalTbody = byId<HTMLTableSectionElement>('lb-modal-tbody');
 
 const revealPill = byId<HTMLSpanElement>('reveal-pill');
 const revealLevelTag = byId<HTMLSpanElement>('reveal-level-tag');
@@ -61,9 +75,25 @@ const revealChoice = byId<HTMLElement>('reveal-choice');
 const revealScore = byId<HTMLElement>('reveal-score');
 const btnNextLevel = byId<HTMLButtonElement>('btn-next-level');
 
+const summaryTimeTag = byId<HTMLSpanElement>('summary-time-tag');
 const summaryScore = byId<HTMLSpanElement>('summary-score');
 const summaryRank = byId<HTMLParagraphElement>('summary-rank');
 const summaryTbody = byId<HTMLTableSectionElement>('summary-tbody');
+const qualifyCard = byId<HTMLElement>('qualify-card');
+const qualifyForm = byId<HTMLFormElement>('qualify-form');
+const playerNameInput = byId<HTMLInputElement>('player-name-input');
+const btnSubmitScore = byId<HTMLButtonElement>('btn-submit-score');
+const qualifyError = byId<HTMLParagraphElement>('qualify-error');
+const tabTop20 = byId<HTMLButtonElement>('tab-top20');
+const tabRun = byId<HTMLButtonElement>('tab-run');
+const panelTop20 = byId<HTMLDivElement>('panel-top20');
+const panelRun = byId<HTMLDivElement>('panel-run');
+const summaryLbStatus = byId<HTMLParagraphElement>('summary-lb-status');
+const summaryLbWrap = byId<HTMLDivElement>('summary-lb-wrap');
+const summaryLbTbody = byId<HTMLTableSectionElement>('summary-lb-tbody');
+
+let activeSummary: GameCompletionSummary | null = null;
+let savedEntryId: number | null = null;
 
 function formatSeconds(sec: number): string {
   const clamped = Math.max(0, Math.ceil(sec));
@@ -85,6 +115,96 @@ for (const dlg of [dialogStart, dialogReveal, dialogSummary]) {
   dlg.addEventListener('cancel', (e) => {
     e.preventDefault();
   });
+}
+
+// Light-dismiss fallback for closedby="any" on browsers without native closedBy support (e.g. Safari)
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const isOutside = (e: PointerEvent, dlg: HTMLDialogElement): boolean => {
+    const r = dlg.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialogLeaderboard.addEventListener('pointerdown', (e) => {
+    pressedOutside = isOutside(e, dialogLeaderboard);
+  });
+  dialogLeaderboard.addEventListener('pointerup', (e) => {
+    if (pressedOutside && isOutside(e, dialogLeaderboard)) {
+      dialogLeaderboard.close();
+    }
+  });
+}
+
+function renderLeaderboardRows(
+  tbody: HTMLTableSectionElement,
+  entries: LeaderboardEntry[],
+  highlightId: number | null = null,
+): void {
+  tbody.replaceChildren();
+  entries.forEach((entry, idx) => {
+    const rank = idx + 1;
+    const tr = document.createElement('tr');
+    if (highlightId !== null && entry.id === highlightId) {
+      tr.className = 'is-current-player';
+    }
+
+    const tdRank = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = rank <= 3 ? `rank-badge rank-${rank}` : 'rank-badge';
+    badge.textContent = String(rank);
+    tdRank.appendChild(badge);
+
+    const tdName = document.createElement('td');
+    tdName.textContent = entry.player_name;
+    if (highlightId !== null && entry.id === highlightId) {
+      const tag = document.createElement('span');
+      tag.className = 'you-tag';
+      tag.textContent = 'YOU';
+      tdName.appendChild(tag);
+    }
+
+    const tdScore = document.createElement('td');
+    tdScore.textContent = `${entry.score} / 10`;
+
+    const tdTime = document.createElement('td');
+    tdTime.textContent = formatElapsedTime(entry.elapsed_seconds);
+
+    const tdView = document.createElement('td');
+    const chip = document.createElement('span');
+    chip.className = 'view-chip';
+    chip.textContent = entry.camera_mode === 'first-person' ? '1st' : '3rd';
+    tdView.appendChild(chip);
+
+    tr.append(tdRank, tdName, tdScore, tdTime, tdView);
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadStandaloneLeaderboard(): Promise<void> {
+  lbModalStatus.textContent = 'Loading Global Top 20…';
+  lbModalTableWrap.hidden = true;
+  try {
+    const entries = await fetchTopLeaderboard();
+    if (entries.length === 0) {
+      lbModalStatus.textContent = 'No scores yet — finish all 10 levels to claim #1!';
+      return;
+    }
+    lbModalStatus.textContent = `Top ${entries.length} worldwide scores (ties broken by fastest completion time).`;
+    renderLeaderboardRows(lbModalTbody, entries, savedEntryId);
+    lbModalTableWrap.hidden = false;
+  } catch {
+    lbModalStatus.textContent = 'Could not load the Global Top 20 right now. Check your connection and try again.';
+  }
+}
+
+function setSummaryTab(tab: 'top20' | 'run'): void {
+  const showTop20 = tab === 'top20';
+  tabTop20.classList.toggle('is-active', showTop20);
+  tabTop20.setAttribute('aria-selected', String(showTop20));
+  panelTop20.hidden = !showTop20;
+
+  tabRun.classList.toggle('is-active', !showTop20);
+  tabRun.setAttribute('aria-selected', String(!showTop20));
+  panelRun.hidden = showTop20;
 }
 
 function updateHud(state: HudState): void {
@@ -179,22 +299,26 @@ function showRevealDialog(outcome: LevelOutcome): void {
   );
 }
 
-function showSummaryDialog(outcomes: LevelOutcome[], finalScore: number): void {
-  summaryScore.textContent = String(finalScore);
-  const correctCount = outcomes.filter((o) => o.correct).length;
+function showSummaryDialog(summary: GameCompletionSummary): void {
+  activeSummary = summary;
+  savedEntryId = null;
+
+  summaryScore.textContent = String(summary.finalScore);
+  summaryTimeTag.textContent = `Time: ${formatElapsedTime(summary.totalElapsedSeconds)}`;
+  const correctCount = summary.correctCount;
 
   let rank = 'Keep training your spatial memory — try another run!';
-  if (finalScore >= 8) {
+  if (summary.finalScore >= 8) {
     rank = `Photographic Memory! You nailed ${correctCount} of 10 rooms.`;
-  } else if (finalScore >= 4) {
+  } else if (summary.finalScore >= 4) {
     rank = `Sharp Observer! You got ${correctCount} of 10 rooms right.`;
-  } else if (finalScore >= 0) {
+  } else if (summary.finalScore >= 0) {
     rank = `Steady Run — ${correctCount} of 10 rooms right. Watch clocks, angles, and lighting next time!`;
   }
   summaryRank.textContent = rank;
 
   summaryTbody.replaceChildren();
-  for (const item of outcomes) {
+  for (const item of summary.outcomes) {
     const tr = document.createElement('tr');
     const tdLvl = document.createElement('td');
     tdLvl.textContent = String(item.levelNumber);
@@ -217,8 +341,51 @@ function showSummaryDialog(outcomes: LevelOutcome[], finalScore: number): void {
     summaryTbody.appendChild(tr);
   }
 
-  document.title = `Final Score ${finalScore} | Echo Room`;
+  qualifyCard.hidden = true;
+  qualifyError.textContent = '';
+  btnSubmitScore.disabled = false;
+  btnSubmitScore.textContent = 'Save to Top 20';
+  playerNameInput.value = window.localStorage.getItem('echoRoomPlayerName') ?? '';
+
+  setSummaryTab('top20');
+  summaryLbStatus.textContent = 'Checking Global Top 20…';
+  summaryLbWrap.hidden = true;
+
+  document.title = `Final Score ${summary.finalScore} | Echo Room`;
   dialogSummary.showModal();
+
+  void hydrateSummaryLeaderboard(summary);
+}
+
+async function hydrateSummaryLeaderboard(summary: GameCompletionSummary): Promise<void> {
+  try {
+    const entries = await fetchTopLeaderboard();
+    const makesTop20 = qualifiesForLeaderboard(
+      entries,
+      summary.finalScore,
+      summary.totalElapsedSeconds,
+    );
+
+    if (entries.length > 0) {
+      renderLeaderboardRows(summaryLbTbody, entries, savedEntryId);
+      summaryLbWrap.hidden = false;
+      summaryLbStatus.textContent = makesTop20
+        ? 'Your run beats the Top 20 cutoff — enter your name above to lock it in!'
+        : `Global Top 20 (ties broken by fastest time).`;
+    } else {
+      summaryLbWrap.hidden = true;
+      summaryLbStatus.textContent = 'No scores on the board yet — claim #1 above!';
+    }
+
+    if (makesTop20) {
+      qualifyCard.hidden = false;
+      playerNameInput.focus();
+      announce('Congratulations! You made the Global Top 20. Enter your name to save your score.');
+    }
+  } catch {
+    summaryLbStatus.textContent = 'Offline — could not reach the Global Top 20 right now.';
+    setSummaryTab('run');
+  }
 }
 
 const engine = new GameEngine(canvasRoot, {
@@ -263,6 +430,79 @@ dialogSummary.addEventListener('close', () => {
     document.title = 'Level 1 | Echo Room';
     engine.startNewGame();
     canvasRoot.focus();
+  }
+});
+
+dialogLeaderboard.addEventListener('close', () => {
+  dialogLeaderboard.returnValue = '';
+});
+
+btnOpenLeaderboard.addEventListener('click', () => {
+  dialogLeaderboard.showModal();
+  void loadStandaloneLeaderboard();
+});
+
+btnRefreshLeaderboard.addEventListener('click', () => {
+  void loadStandaloneLeaderboard();
+});
+
+tabTop20.addEventListener('click', () => setSummaryTab('top20'));
+tabRun.addEventListener('click', () => setSummaryTab('run'));
+for (const tabEl of [tabTop20, tabRun]) {
+  tabEl.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = tabEl === tabTop20 ? 'run' : 'top20';
+      setSummaryTab(next);
+      (next === 'top20' ? tabTop20 : tabRun).focus();
+    }
+  });
+}
+
+qualifyForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!activeSummary) return;
+
+  const trimmed = playerNameInput.value.trim();
+  if (!trimmed) {
+    qualifyError.textContent = 'Please enter your name (1–24 characters).';
+    playerNameInput.setAttribute('aria-invalid', 'true');
+    playerNameInput.focus();
+    return;
+  }
+
+  playerNameInput.removeAttribute('aria-invalid');
+  qualifyError.textContent = '';
+  btnSubmitScore.disabled = true;
+  btnSubmitScore.textContent = 'Saving…';
+
+  try {
+    window.localStorage.setItem('echoRoomPlayerName', trimmed);
+    const created = await submitLeaderboardScore({
+      playerName: trimmed,
+      score: activeSummary.finalScore,
+      correctCount: activeSummary.correctCount,
+      elapsedSeconds: activeSummary.totalElapsedSeconds,
+      cameraMode: activeSummary.cameraMode,
+    });
+    savedEntryId = created.id;
+    qualifyCard.hidden = true;
+
+    const updatedEntries = await fetchTopLeaderboard();
+    renderLeaderboardRows(summaryLbTbody, updatedEntries, savedEntryId);
+    summaryLbWrap.hidden = false;
+    setSummaryTab('top20');
+
+    const newRank = updatedEntries.findIndex((row) => row.id === savedEntryId) + 1;
+    summaryLbStatus.textContent =
+      newRank > 0
+        ? `Saved! You are ranked #${newRank} on the Global Top 20.`
+        : 'Score saved to the Global Leaderboard!';
+    announce(summaryLbStatus.textContent);
+  } catch {
+    qualifyError.textContent = 'Could not save your score right now. Please try again.';
+    btnSubmitScore.disabled = false;
+    btnSubmitScore.textContent = 'Save to Top 20';
   }
 });
 
@@ -348,7 +588,8 @@ joystickBase.addEventListener('pointercancel', releaseJoystick);
 // Keyboard shortcuts for view toggle, mute, and quick answering
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  const noDialogOpen = !dialogStart.open && !dialogReveal.open && !dialogSummary.open;
+  const noDialogOpen =
+    !dialogStart.open && !dialogLeaderboard.open && !dialogReveal.open && !dialogSummary.open;
   if (noDialogOpen && (e.key === 'm' || e.key === 'M')) {
     engine.toggleMute();
   }

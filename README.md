@@ -9,6 +9,7 @@ A 10-level 3D spatial memory game built with Three.js, TypeScript, and Vite.
 - **Teleport:** After 1 minute (or when you click **Ready — Teleport Now**), you teleport into Room B.
 - **Room B (60s):** Decide whether the room is **100% Same** or **Different** before time runs out.
 - **Scoring:** `+1` for a correct answer, `-1` for a wrong answer, and `-1` if the timer expires across 10 progressively harder levels.
+- **Global Top 20 Leaderboard:** Powered by Supabase; finish in the Top 20 to enter your name and claim a worldwide rank (ties broken by fastest completion time).
 
 ## Controls
 - **Desktop:** `W` `A` `S` `D` / Arrow keys to move · Click-drag or `Q` / `E` to look/orbit · Scroll wheel to zoom (3rd-person) · `V` switch view · `1` / `2` answer · `M` mute

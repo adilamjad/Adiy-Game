@@ -173,11 +173,50 @@
             </div>
           </fieldset>
 
-          <div class="dialog-actions">
+          <div class="dialog-actions dialog-actions-spread">
+            <button id="btn-open-leaderboard" type="button" class="btn btn-secondary">
+              Global Top 20
+            </button>
             <button type="submit" value="start" class="btn btn-primary btn-lg" autofocus>
               Start Level 1
             </button>
           </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Standalone Global Top 20 Leaderboard Dialog (from Start screen) -->
+    <dialog id="dialog-leaderboard" class="game-dialog game-dialog-wide" closedby="any" aria-labelledby="lb-modal-title">
+      <div class="dialog-inner">
+        <div class="reveal-header">
+          <span class="dialog-kicker">HALL OF MEMORY</span>
+          <button id="btn-refresh-leaderboard" type="button" class="btn btn-secondary btn-sm">
+            Refresh
+          </button>
+        </div>
+        <h1 id="lb-modal-title" class="dialog-heading">Global Top 20</h1>
+        <p id="lb-modal-status" class="dialog-lead">Loading top scores…</p>
+
+        <div id="lb-modal-table-wrap" class="summary-table-wrap" hidden>
+          <table class="summary-table leaderboard-table">
+            <caption>Global Top 20 Echo Room scores</caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Player</th>
+                <th scope="col">Score</th>
+                <th scope="col">Time</th>
+                <th scope="col">View</th>
+              </tr>
+            </thead>
+            <tbody id="lb-modal-tbody"></tbody>
+          </table>
+        </div>
+
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="btn btn-primary" autofocus>
+            Back
+          </button>
         </form>
       </div>
     </dialog>
@@ -218,28 +257,101 @@
     <!-- Final 10-Level Summary Dialog -->
     <dialog id="dialog-summary" class="game-dialog game-dialog-wide" closedby="none" aria-labelledby="summary-title">
       <div class="dialog-inner">
-        <span class="dialog-kicker">CHALLENGE COMPLETE</span>
+        <div class="reveal-header">
+          <span class="dialog-kicker">CHALLENGE COMPLETE</span>
+          <span id="summary-time-tag" class="reveal-level-tag">Time: 0:00</span>
+        </div>
         <h1 id="summary-title" class="dialog-heading">Final Score: <span id="summary-score">0</span> / 10</h1>
         <p id="summary-rank" class="dialog-lead"></p>
 
-        <div class="summary-table-wrap">
-          <table class="summary-table">
-            <caption>Results across all 10 memory levels</caption>
-            <thead>
-              <tr>
-                <th scope="col">Lvl</th>
-                <th scope="col">Room</th>
-                <th scope="col">Truth</th>
-                <th scope="col">Answer</th>
-                <th scope="col">Delta</th>
-              </tr>
-            </thead>
-            <tbody id="summary-tbody"></tbody>
-          </table>
+        <!-- Top 20 Qualifying Name Entry Form -->
+        <section id="qualify-card" class="qualify-card" hidden aria-labelledby="qualify-heading">
+          <h2 id="qualify-heading" class="qualify-heading">You made the Global Top 20!</h2>
+          <p class="qualify-copy">Enter your name to save your score to the worldwide leaderboard.</p>
+          <form id="qualify-form" class="qualify-form" novalidate>
+            <div class="qualify-field">
+              <label for="player-name-input" class="qualify-label">Your name</label>
+              <input
+                id="player-name-input"
+                name="playerName"
+                type="text"
+                maxlength="24"
+                autocomplete="nickname"
+                placeholder="e.g. Alex"
+                required
+                aria-describedby="qualify-error"
+              />
+            </div>
+            <button id="btn-submit-score" type="submit" class="btn btn-primary">
+              Save to Top 20
+            </button>
+          </form>
+          <p id="qualify-error" class="qualify-error" role="alert" aria-live="assertive"></p>
+        </section>
+
+        <!-- Tabs: Global Top 20 vs Your 10-Level Breakdown -->
+        <div class="summary-tabs" role="tablist" aria-label="Scoreboard views">
+          <button
+            id="tab-top20"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-top20"
+            class="summary-tab is-active"
+          >
+            Global Top 20
+          </button>
+          <button
+            id="tab-run"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-run"
+            class="summary-tab"
+          >
+            Your 10 Levels
+          </button>
+        </div>
+
+        <div id="panel-top20" role="tabpanel" aria-labelledby="tab-top20">
+          <p id="summary-lb-status" class="lb-status-text">Checking Global Top 20…</p>
+          <div id="summary-lb-wrap" class="summary-table-wrap" hidden>
+            <table class="summary-table leaderboard-table">
+              <caption>Global Top 20 Echo Room scores</caption>
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Player</th>
+                  <th scope="col">Score</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">View</th>
+                </tr>
+              </thead>
+              <tbody id="summary-lb-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="panel-run" role="tabpanel" aria-labelledby="tab-run" hidden>
+          <div class="summary-table-wrap">
+            <table class="summary-table">
+              <caption>Results across all 10 memory levels</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Lvl</th>
+                  <th scope="col">Room</th>
+                  <th scope="col">Truth</th>
+                  <th scope="col">Answer</th>
+                  <th scope="col">Delta</th>
+                </tr>
+              </thead>
+              <tbody id="summary-tbody"></tbody>
+            </table>
+          </div>
         </div>
 
         <form method="dialog" class="dialog-actions">
-          <button type="submit" value="restart" class="btn btn-primary btn-lg" autofocus>
+          <button id="btn-play-again" type="submit" value="restart" class="btn btn-primary btn-lg" autofocus>
             Play Again (New Randomization)
           </button>
         </form>
