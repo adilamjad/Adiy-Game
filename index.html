@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Echo Room — 3D Memory Challenge</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <main class="game-shell" aria-label="Echo Room 3D memory game">
+      <div id="canvas-root" class="canvas-root" tabindex="0" aria-label="3D room viewport"></div>
+
+      <!-- Teleport flash overlay -->
+      <div id="teleport-overlay" class="teleport-overlay" aria-hidden="true">
+        <div class="teleport-badge">
+          <span class="teleport-kicker">PHASE SHIFT</span>
+          <span class="teleport-title">Teleporting to Room B…</span>
+        </div>
+      </div>
+
+      <!-- Top HUD bar -->
+      <header id="hud-top" class="hud-top" hidden>
+        <div class="hud-pill hud-level">
+          <span id="hud-level-badge" class="badge-level">LVL 1 / 10</span>
+          <div class="level-meta">
+            <span id="hud-level-title" class="level-title">Minimalist Entryway</span>
+            <span id="hud-difficulty" class="difficulty-tag">Easy</span>
+          </div>
+        </div>
+
+        <div class="hud-timer-card" aria-label="Countdown timer">
+          <span id="hud-room-phase" class="room-phase">ROOM A · MEMORIZE</span>
+          <div class="timer-row">
+            <span id="hud-timer-value" class="timer-value">01:00</span>
+          </div>
+          <div class="timer-track" aria-hidden="true">
+            <div id="hud-timer-bar" class="timer-bar"></div>
+          </div>
+        </div>
+
+        <div class="hud-right-group">
+          <div class="hud-pill hud-score">
+            <span class="score-label">SCORE</span>
+            <span id="hud-score-value" class="score-value">0</span>
+          </div>
+          <button
+            id="btn-view-mode"
+            type="button"
+            class="hud-toggle-btn"
+            aria-label="Switch to First-Person View"
+            aria-pressed="false"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span id="hud-view-label">3rd Person</span>
+            <kbd class="hud-kbd" aria-hidden="true">V</kbd>
+          </button>
+          <button
+            id="btn-mute"
+            type="button"
+            class="icon-btn"
+            aria-label="Mute audio"
+            aria-pressed="false"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path id="sound-wave-1" d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path id="sound-wave-2" d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Bottom HUD: Study Phase Action OR Room B Same/Different Decision -->
+      <section id="hud-bottom" class="hud-bottom" hidden aria-label="Room actions">
+        <div id="study-bar" class="study-bar" hidden>
+          <p id="controls-hint" class="controls-hint">
+            <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows to walk · Drag mouse or <kbd>Q</kbd>/<kbd>E</kbd> to orbit · Scroll to zoom · <kbd>V</kbd> view
+          </p>
+          <button id="btn-skip-study" type="button" class="btn btn-secondary">
+            Ready — Teleport Now
+          </button>
+        </div>
+
+        <div id="decision-bar" class="decision-bar" hidden>
+          <p class="decision-prompt">Is Room B identical to Room A, or did something change?</p>
+          <div class="decision-buttons">
+            <button id="btn-same" type="button" class="btn btn-same">
+              <span class="btn-key" aria-hidden="true">1</span>
+              <span>Same</span>
+            </button>
+            <button id="btn-different" type="button" class="btn btn-different">
+              <span class="btn-key" aria-hidden="true">2</span>
+              <span>Different</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen-reader live announcements -->
+      <div id="live-polite" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+      <div id="live-assertive" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
+    </main>
+
+    <!-- Start / Title Dialog -->
+    <dialog id="dialog-start" class="game-dialog" closedby="none" aria-labelledby="start-title">
+      <div class="dialog-inner">
+        <span class="dialog-kicker">10-LEVEL 3D MEMORY CHALLENGE</span>
+        <h1 id="start-title" class="dialog-heading">Echo Room</h1>
+        <p class="dialog-lead">
+          Walk through a furnished 3D room for <strong>1 minute</strong> and memorize every detail.
+          When the timer ends, you teleport to a second room that is either <strong>100% identical</strong>
+          or has a <strong>subtle change</strong>.
+        </p>
+
+        <ul class="rules-grid">
+          <li>
+            <strong>Room A (60s)</strong>
+            <span>Explore in 3rd-person or 1st-person and study colors, positions, angles, lights, and clocks.</span>
+          </li>
+          <li>
+            <strong>Room B (60s)</strong>
+            <span>Inspect the second room and press <em>Same</em> or <em>Different</em> before time runs out.</span>
+          </li>
+          <li>
+            <strong>Scoring</strong>
+            <span><strong>+1</strong> correct · <strong>−1</strong> wrong · <strong>−1</strong> timeout across 10 escalating levels.</span>
+          </li>
+          <li>
+            <strong>Controls</strong>
+            <span><kbd>WASD</kbd> / Arrows to move · Drag or <kbd>Q</kbd>/<kbd>E</kbd> to look · <kbd>V</kbd> switch view · <kbd>1</kbd>/<kbd>2</kbd> answer.</span>
+          </li>
+        </ul>
+
+        <form method="dialog" class="start-form">
+          <fieldset class="view-picker">
+            <legend class="view-picker-legend">Camera Perspective</legend>
+            <div class="view-options">
+              <label class="view-option" for="view-third">
+                <input id="view-third" type="radio" name="camera-mode" value="third-person" checked />
+                <span class="view-option-card">
+                  <strong>Third-Person View</strong>
+                  <span>See your character in the room with an orbit camera</span>
+                </span>
+              </label>
+              <label class="view-option" for="view-first">
+                <input id="view-first" type="radio" name="camera-mode" value="first-person" />
+                <span class="view-option-card">
+                  <strong>First-Person View</strong>
+                  <span>Explore up close directly through your character's eyes</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="dialog-actions">
+            <button type="submit" value="start" class="btn btn-primary btn-lg" autofocus>
+              Start Level 1
+            </button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Level Verdict / Reveal Dialog -->
+    <dialog id="dialog-reveal" class="game-dialog game-dialog-reveal" closedby="none" aria-labelledby="reveal-title">
+      <div class="dialog-inner">
+        <div class="reveal-header">
+          <span id="reveal-pill" class="verdict-pill verdict-correct">CORRECT · +1</span>
+          <span id="reveal-level-tag" class="reveal-level-tag">Level 1 · Minimalist Entryway</span>
+        </div>
+        <h1 id="reveal-title" class="dialog-heading">Sharp Eye!</h1>
+        <p id="reveal-description" class="dialog-lead"></p>
+
+        <dl class="reveal-stats">
+          <div>
+            <dt>Actual Room</dt>
+            <dd id="reveal-actual">Different</dd>
+          </div>
+          <div>
+            <dt>Your Answer</dt>
+            <dd id="reveal-choice">Different</dd>
+          </div>
+          <div>
+            <dt>Total Score</dt>
+            <dd id="reveal-score">1</dd>
+          </div>
+        </dl>
+
+        <form method="dialog" class="dialog-actions">
+          <button id="btn-next-level" type="submit" value="next" class="btn btn-primary" autofocus>
+            Continue to Level 2
+          </button>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Final 10-Level Summary Dialog -->
+    <dialog id="dialog-summary" class="game-dialog game-dialog-wide" closedby="none" aria-labelledby="summary-title">
+      <div class="dialog-inner">
+        <span class="dialog-kicker">CHALLENGE COMPLETE</span>
+        <h1 id="summary-title" class="dialog-heading">Final Score: <span id="summary-score">0</span> / 10</h1>
+        <p id="summary-rank" class="dialog-lead"></p>
+
+        <div class="summary-table-wrap">
+          <table class="summary-table">
+            <caption>Results across all 10 memory levels</caption>
+            <thead>
+              <tr>
+                <th scope="col">Lvl</th>
+                <th scope="col">Room</th>
+                <th scope="col">Truth</th>
+                <th scope="col">Answer</th>
+                <th scope="col">Delta</th>
+              </tr>
+            </thead>
+            <tbody id="summary-tbody"></tbody>
+          </table>
+        </div>
+
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="restart" class="btn btn-primary btn-lg" autofocus>
+            Play Again (New Randomization)
+          </button>
+        </form>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
