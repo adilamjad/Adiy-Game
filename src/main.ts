@@ -32,6 +32,18 @@ const soundWave2 = byId<SVGPathElement>('sound-wave-2');
 const btnSkipStudy = byId<HTMLButtonElement>('btn-skip-study');
 const btnSame = byId<HTMLButtonElement>('btn-same');
 const btnDifferent = byId<HTMLButtonElement>('btn-different');
+const touchJoystick = byId<HTMLDivElement>('touch-joystick');
+const joystickBase = byId<HTMLDivElement>('joystick-base');
+const joystickKnob = byId<HTMLDivElement>('joystick-knob');
+
+const JOYSTICK_MAX_RADIUS = 36;
+let joystickPointerId: number | null = null;
+
+function resetJoystickVisual(): void {
+  joystickPointerId = null;
+  joystickBase.classList.remove('is-active');
+  joystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+}
 
 const livePolite = byId<HTMLDivElement>('live-polite');
 const liveAssertive = byId<HTMLDivElement>('live-assertive');
@@ -83,7 +95,12 @@ function updateHud(state: HudState): void {
     state.phase === 'reveal';
 
   hudTop.hidden = !inPlay;
-  hudBottom.hidden = state.phase !== 'study' && state.phase !== 'inspect';
+  const canMove = state.phase === 'study' || state.phase === 'inspect';
+  hudBottom.hidden = !canMove;
+  touchJoystick.hidden = !canMove;
+  if (!canMove) {
+    resetJoystickVisual();
+  }
   studyBar.hidden = state.phase !== 'study';
   decisionBar.hidden = state.phase !== 'inspect';
 
@@ -269,6 +286,64 @@ btnSame.addEventListener('click', () => {
 btnDifferent.addEventListener('click', () => {
   engine.submitAnswer('different');
 });
+
+// Detect touch devices dynamically (supports phones, tablets, and hybrid touchscreens)
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType === 'touch') {
+      document.body.classList.add('is-touch');
+    }
+  },
+  { passive: true },
+);
+
+// Virtual thumbstick for mobile walking
+function updateJoystickFromPointer(clientX: number, clientY: number): void {
+  const rect = joystickBase.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const rawDx = clientX - cx;
+  const rawDy = clientY - cy;
+  const dist = Math.hypot(rawDx, rawDy);
+  const clampedDist = Math.min(dist, JOYSTICK_MAX_RADIUS);
+  const angle = Math.atan2(rawDy, rawDx);
+
+  const dx = dist > 0.001 ? Math.cos(angle) * clampedDist : 0;
+  const dy = dist > 0.001 ? Math.sin(angle) * clampedDist : 0;
+
+  joystickKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+
+  // Screen up (-dy) is forward (+1), screen right (+dx) is right (+1)
+  const normRight = dx / JOYSTICK_MAX_RADIUS;
+  const normForward = -dy / JOYSTICK_MAX_RADIUS;
+  engine.setVirtualMove(normForward, normRight);
+}
+
+joystickBase.addEventListener('pointerdown', (e) => {
+  if (joystickPointerId !== null) return;
+  e.stopPropagation();
+  joystickPointerId = e.pointerId;
+  joystickBase.setPointerCapture(e.pointerId);
+  joystickBase.classList.add('is-active');
+  updateJoystickFromPointer(e.clientX, e.clientY);
+});
+
+joystickBase.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joystickPointerId) return;
+  e.stopPropagation();
+  updateJoystickFromPointer(e.clientX, e.clientY);
+});
+
+function releaseJoystick(e: PointerEvent): void {
+  if (e.pointerId !== joystickPointerId) return;
+  e.stopPropagation();
+  resetJoystickVisual();
+  engine.setVirtualMove(0, 0);
+}
+
+joystickBase.addEventListener('pointerup', releaseJoystick);
+joystickBase.addEventListener('pointercancel', releaseJoystick);
 
 // Keyboard shortcuts for view toggle, mute, and quick answering
 window.addEventListener('keydown', (e) => {

@@ -10,14 +10,15 @@ export class ThirdPersonController {
   private readonly torsoGroup: THREE.Group;
 
   private readonly keys = new Set<string>();
+  private virtualForward = 0;
+  private virtualRight = 0;
   private cameraMode: CameraMode = 'third-person';
   private yaw = 0; // camera orbit/look azimuth
   private pitch = 0.3; // camera elevation/tilt angle
   private distance = 3.0;
   private headBobOffset = 0;
-  private isDragging = false;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
+  private readonly activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
 
   private walkCycle = 0;
   private enabled = false;
@@ -38,7 +39,7 @@ export class ThirdPersonController {
   private readonly onKeyUpBound: (e: KeyboardEvent) => void;
   private readonly onPointerDownBound: (e: PointerEvent) => void;
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
-  private readonly onPointerUpBound: () => void;
+  private readonly onPointerUpBound: (e: PointerEvent) => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
 
   constructor(domElement: HTMLElement) {
@@ -169,6 +170,7 @@ export class ThirdPersonController {
     this.domElement.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
+    window.addEventListener('pointercancel', this.onPointerUpBound);
     this.domElement.addEventListener('wheel', this.onWheelBound, { passive: true });
   }
 
@@ -193,11 +195,19 @@ export class ThirdPersonController {
     this.group.visible = visible;
   }
 
+  public setVirtualMove(forward: number, right: number): void {
+    this.virtualForward = Math.max(-1, Math.min(1, forward));
+    this.virtualRight = Math.max(-1, Math.min(1, right));
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
       this.keys.clear();
-      this.isDragging = false;
+      this.virtualForward = 0;
+      this.virtualRight = 0;
+      this.activePointers.clear();
+      this.lastPinchDist = null;
     }
   }
 
@@ -235,15 +245,17 @@ export class ThirdPersonController {
       if (this.keys.has('KeyQ')) this.yaw += orbitSpeed * dt;
       if (this.keys.has('KeyE')) this.yaw -= orbitSpeed * dt;
 
-      let forwardInput = 0;
-      let rightInput = 0;
+      let forwardInput = this.virtualForward;
+      let rightInput = this.virtualRight;
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forwardInput += 1;
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forwardInput -= 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) rightInput += 1;
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) rightInput -= 1;
 
-      if (forwardInput !== 0 || rightInput !== 0) {
+      const inputMag = Math.hypot(forwardInput, rightInput);
+      if (inputMag > 0.04) {
         moving = true;
+        const speedScale = Math.min(1, inputMag);
         // Camera looks from (+sin(yaw), +cos(yaw)) toward player, so forward is (-sin(yaw), -cos(yaw))
         const fwdX = -Math.sin(this.yaw);
         const fwdZ = -Math.cos(this.yaw);
@@ -257,7 +269,7 @@ export class ThirdPersonController {
         );
         if (this.moveVec.lengthSq() > 0.0001) {
           this.moveVec.normalize();
-          const step = this.moveSpeed * dt;
+          const step = this.moveSpeed * speedScale * dt;
 
           // Axis-separated sliding collision
           const nextX = this.group.position.x + this.moveVec.x * step;
@@ -415,27 +427,56 @@ export class ThirdPersonController {
   }
 
   private onPointerDown(e: PointerEvent): void {
-    if (!this.enabled || e.button !== 0) return;
-    this.isDragging = true;
-    this.lastPointerX = e.clientX;
-    this.lastPointerY = e.clientY;
+    if (!this.enabled) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.activePointers.size === 2) {
+      this.lastPinchDist = this.computePinchDistance();
+    } else {
+      this.lastPinchDist = null;
+    }
   }
 
   private onPointerMove(e: PointerEvent): void {
-    if (!this.enabled || !this.isDragging) return;
-    const dx = e.clientX - this.lastPointerX;
-    const dy = e.clientY - this.lastPointerY;
-    this.lastPointerX = e.clientX;
-    this.lastPointerY = e.clientY;
+    if (!this.enabled) return;
+    const prev = this.activePointers.get(e.pointerId);
+    if (!prev) return;
 
-    this.yaw -= dx * 0.0065;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+
+    if (this.activePointers.size === 2) {
+      if (this.cameraMode === 'third-person') {
+        const dist = this.computePinchDistance();
+        if (this.lastPinchDist !== null && dist !== null) {
+          const delta = this.lastPinchDist - dist;
+          this.distance = Math.max(2.1, Math.min(5.8, this.distance + delta * 0.012));
+        }
+        this.lastPinchDist = dist;
+      }
+      return;
+    }
+
+    const sensitivity = e.pointerType === 'touch' ? 0.0075 : 0.0065;
+    this.yaw -= dx * sensitivity;
     const minPitch = this.cameraMode === 'first-person' ? -0.85 : 0.08;
     const maxPitch = 0.95;
-    this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch + dy * 0.005));
+    this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch + dy * 0.0055));
   }
 
-  private onPointerUp(): void {
-    this.isDragging = false;
+  private onPointerUp(e: PointerEvent): void {
+    this.activePointers.delete(e.pointerId);
+    if (this.activePointers.size < 2) {
+      this.lastPinchDist = null;
+    }
+  }
+
+  private computePinchDistance(): number | null {
+    if (this.activePointers.size !== 2) return null;
+    const pts = Array.from(this.activePointers.values());
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
   }
 
   private onWheel(e: WheelEvent): void {
@@ -449,6 +490,7 @@ export class ThirdPersonController {
     this.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
+    window.removeEventListener('pointercancel', this.onPointerUpBound);
     this.domElement.removeEventListener('wheel', this.onWheelBound);
   }
 }

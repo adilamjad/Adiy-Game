@@ -140,6 +140,10 @@ export class GameEngine {
     return this.controller.getCameraMode();
   }
 
+  public setVirtualMove(forward: number, right: number): void {
+    this.controller.setVirtualMove(forward, right);
+  }
+
   public skipStudyToTeleport(): void {
     if (this.phase !== 'study') return;
     this.beginTeleport();

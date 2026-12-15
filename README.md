@@ -11,12 +11,8 @@ A 10-level 3D spatial memory game built with Three.js, TypeScript, and Vite.
 - **Scoring:** `+1` for a correct answer, `-1` for a wrong answer, and `-1` if the timer expires across 10 progressively harder levels.
 
 ## Controls
-- **Move:** `W` `A` `S` `D` or Arrow keys
-- **Look / Orbit Camera:** Click and drag with mouse, or press `Q` / `E`
-- **Zoom (Third-Person):** Scroll wheel
-- **Toggle 1st-Person / 3rd-Person:** `V`
-- **Answer in Room B:** `1` (Same) / `2` (Different)
-- **Mute Audio:** `M`
+- **Desktop:** `W` `A` `S` `D` / Arrow keys to move · Click-drag or `Q` / `E` to look/orbit · Scroll wheel to zoom (3rd-person) · `V` switch view · `1` / `2` answer · `M` mute
+- **Phone / Tablet:** Left on-screen joystick to walk · Drag anywhere to look/orbit · Pinch to zoom (3rd-person) · Tap view / Same / Different buttons
 
 ## Local Development
 ```sh

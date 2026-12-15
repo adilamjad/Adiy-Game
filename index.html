@@ -73,6 +73,24 @@
         </div>
       </header>
 
+      <!-- Mobile / Touch Virtual Joystick -->
+      <div
+        id="touch-joystick"
+        class="touch-joystick"
+        hidden
+        role="group"
+        aria-label="Virtual movement joystick"
+      >
+        <div id="joystick-base" class="joystick-base">
+          <span class="joy-dot joy-dot-n" aria-hidden="true"></span>
+          <span class="joy-dot joy-dot-s" aria-hidden="true"></span>
+          <span class="joy-dot joy-dot-e" aria-hidden="true"></span>
+          <span class="joy-dot joy-dot-w" aria-hidden="true"></span>
+          <div id="joystick-knob" class="joystick-knob" aria-hidden="true"></div>
+        </div>
+        <span class="joystick-caption" aria-hidden="true">MOVE</span>
+      </div>
+
       <!-- Bottom HUD: Study Phase Action OR Room B Same/Different Decision -->
       <section id="hud-bottom" class="hud-bottom" hidden aria-label="Room actions">
         <div id="study-bar" class="study-bar" hidden>
@@ -130,7 +148,7 @@
           </li>
           <li>
             <strong>Controls</strong>
-            <span><kbd>WASD</kbd> / Arrows to move · Drag or <kbd>Q</kbd>/<kbd>E</kbd> to look · <kbd>V</kbd> switch view · <kbd>1</kbd>/<kbd>2</kbd> answer.</span>
+            <span>Desktop: <kbd>WASD</kbd> + drag · <kbd>V</kbd> view · <kbd>1</kbd>/<kbd>2</kbd> answer.<br />Phone: Left joystick to walk · Drag to look · Pinch to zoom.</span>
           </li>
         </ul>
 
