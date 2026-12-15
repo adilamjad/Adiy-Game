@@ -24,7 +24,10 @@
           <span id="hud-level-badge" class="badge-level">LVL 1 / 10</span>
           <div class="level-meta">
             <span id="hud-level-title" class="level-title">Minimalist Entryway</span>
-            <span id="hud-difficulty" class="difficulty-tag">Easy</span>
+            <div class="level-subrow">
+              <span id="hud-difficulty" class="difficulty-tag">Easy</span>
+              <span id="hud-lives" class="hud-lives" hidden aria-label="Lives remaining"></span>
+            </div>
           </div>
         </div>
 
@@ -40,8 +43,9 @@
 
         <div class="hud-right-group">
           <div class="hud-pill hud-score">
-            <span class="score-label">SCORE</span>
+            <span class="score-label">PTS</span>
             <span id="hud-score-value" class="score-value">0</span>
+            <span id="hud-streak-badge" class="streak-badge" hidden>2×</span>
           </div>
           <button
             id="btn-view-mode"
@@ -69,6 +73,14 @@
               <path id="sound-wave-1" d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
               <path id="sound-wave-2" d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
             </svg>
+          </button>
+          <button
+            id="btn-end-game"
+            type="button"
+            class="hud-end-btn"
+            aria-label="End game early"
+          >
+            End
           </button>
         </div>
       </header>
@@ -125,26 +137,17 @@
     <!-- Start / Title Dialog -->
     <dialog id="dialog-start" class="game-dialog" closedby="none" aria-labelledby="start-title">
       <div class="dialog-inner">
-        <span class="dialog-kicker">10-LEVEL 3D MEMORY CHALLENGE</span>
+        <span class="dialog-kicker">3D SPATIAL MEMORY CHALLENGE</span>
         <h1 id="start-title" class="dialog-heading">Echo Room</h1>
         <p class="dialog-lead">
-          Walk through a furnished 3D room for <strong>1 minute</strong> and memorize every detail.
-          When the timer ends, you teleport to a second room that is either <strong>100% identical</strong>
-          or has a <strong>subtle change</strong>.
+          Study a furnished 3D room for up to <strong>1 minute</strong>, teleport to Room B,
+          and decide if it's <strong>100% identical</strong> or hides a <strong>subtle difference</strong>.
         </p>
 
         <ul class="rules-grid">
           <li>
-            <strong>Room A (60s)</strong>
-            <span>Explore in 3rd-person or 1st-person and study colors, positions, angles, lights, and clocks.</span>
-          </li>
-          <li>
-            <strong>Room B (60s)</strong>
-            <span>Inspect the second room and press <em>Same</em> or <em>Different</em> before time runs out.</span>
-          </li>
-          <li>
-            <strong>Scoring</strong>
-            <span><strong>+1</strong> correct · <strong>−1</strong> wrong · <strong>−1</strong> timeout across 10 escalating levels.</span>
+            <strong>Speed + Accuracy Scoring</strong>
+            <span><strong>100+</strong> base pts, <strong>+1/s</strong> Room A saved, <strong>+2/s</strong> Room B left, <strong>+25×</strong> streak · <strong>−100</strong> wrong/timeout.</span>
           </li>
           <li>
             <strong>Controls</strong>
@@ -154,13 +157,33 @@
 
         <form method="dialog" class="start-form">
           <fieldset class="view-picker">
+            <legend class="view-picker-legend">Game Mode</legend>
+            <div class="view-options">
+              <label class="view-option" for="mode-classic">
+                <input id="mode-classic" type="radio" name="game-mode" value="classic" checked />
+                <span class="view-option-card">
+                  <strong>Classic · 10 Levels</strong>
+                  <span>10 curated escalating rooms — compete on the Classic Top 20</span>
+                </span>
+              </label>
+              <label class="view-option" for="mode-endless">
+                <input id="mode-endless" type="radio" name="game-mode" value="endless" />
+                <span class="view-option-card">
+                  <strong>Endless · Infinite Rooms</strong>
+                  <span>Unlimited procedurally generated rooms · 3 lives · climb forever</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="view-picker">
             <legend class="view-picker-legend">Camera Perspective</legend>
             <div class="view-options">
               <label class="view-option" for="view-third">
                 <input id="view-third" type="radio" name="camera-mode" value="third-person" checked />
                 <span class="view-option-card">
                   <strong>Third-Person View</strong>
-                  <span>See your character in the room with an orbit camera</span>
+                  <span>See your character inside the room with an orbit camera</span>
                 </span>
               </label>
               <label class="view-option" for="view-first">
@@ -178,9 +201,27 @@
               Global Top 20
             </button>
             <button type="submit" value="start" class="btn btn-primary btn-lg" autofocus>
-              Start Level 1
+              Start Game
             </button>
           </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- End Game Confirmation Modal (safe default: Keep Playing) -->
+    <dialog id="dialog-end-confirm" class="game-dialog" closedby="any" aria-labelledby="end-confirm-title">
+      <div class="dialog-inner">
+        <span class="dialog-kicker">END RUN EARLY?</span>
+        <h1 id="end-confirm-title" class="dialog-heading">End Current Game?</h1>
+        <p id="end-confirm-copy" class="dialog-lead"></p>
+
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="cancel" class="btn btn-secondary" autofocus>
+            Keep Playing
+          </button>
+          <button type="submit" value="end" class="btn btn-danger">
+            End Game
+          </button>
         </form>
       </div>
     </dialog>
@@ -195,6 +236,28 @@
           </button>
         </div>
         <h1 id="lb-modal-title" class="dialog-heading">Global Top 20</h1>
+
+        <div class="summary-tabs" role="tablist" aria-label="Leaderboard mode">
+          <button
+            id="lb-tab-classic"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="summary-tab is-active"
+          >
+            Classic (10 Levels)
+          </button>
+          <button
+            id="lb-tab-endless"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="summary-tab"
+          >
+            Endless (Infinite)
+          </button>
+        </div>
+
         <p id="lb-modal-status" class="dialog-lead">Loading top scores…</p>
 
         <div id="lb-modal-table-wrap" class="summary-table-wrap" hidden>
@@ -204,7 +267,8 @@
               <tr>
                 <th scope="col">#</th>
                 <th scope="col">Player</th>
-                <th scope="col">Score</th>
+                <th scope="col">Points</th>
+                <th scope="col">Lvls</th>
                 <th scope="col">Time</th>
                 <th scope="col">View</th>
               </tr>
@@ -225,11 +289,13 @@
     <dialog id="dialog-reveal" class="game-dialog game-dialog-reveal" closedby="none" aria-labelledby="reveal-title">
       <div class="dialog-inner">
         <div class="reveal-header">
-          <span id="reveal-pill" class="verdict-pill verdict-correct">CORRECT · +1</span>
+          <span id="reveal-pill" class="verdict-pill verdict-correct">CORRECT · +100</span>
           <span id="reveal-level-tag" class="reveal-level-tag">Level 1 · Minimalist Entryway</span>
         </div>
         <h1 id="reveal-title" class="dialog-heading">Sharp Eye!</h1>
         <p id="reveal-description" class="dialog-lead"></p>
+
+        <ul id="reveal-breakdown" class="breakdown-chips" aria-label="Score breakdown"></ul>
 
         <dl class="reveal-stats">
           <div>
@@ -241,12 +307,15 @@
             <dd id="reveal-choice">Different</dd>
           </div>
           <div>
-            <dt>Total Score</dt>
-            <dd id="reveal-score">1</dd>
+            <dt>Total Points</dt>
+            <dd id="reveal-score">100</dd>
           </div>
         </dl>
 
-        <form method="dialog" class="dialog-actions">
+        <form method="dialog" class="dialog-actions dialog-actions-spread">
+          <button id="btn-reveal-end" type="button" class="btn btn-secondary">
+            End Game
+          </button>
           <button id="btn-next-level" type="submit" value="next" class="btn btn-primary" autofocus>
             Continue to Level 2
           </button>
@@ -254,14 +323,14 @@
       </div>
     </dialog>
 
-    <!-- Final 10-Level Summary Dialog -->
+    <!-- Final Scoreboard Dialog -->
     <dialog id="dialog-summary" class="game-dialog game-dialog-wide" closedby="none" aria-labelledby="summary-title">
       <div class="dialog-inner">
         <div class="reveal-header">
-          <span class="dialog-kicker">CHALLENGE COMPLETE</span>
+          <span id="summary-kicker" class="dialog-kicker">CHALLENGE COMPLETE</span>
           <span id="summary-time-tag" class="reveal-level-tag">Time: 0:00</span>
         </div>
-        <h1 id="summary-title" class="dialog-heading">Final Score: <span id="summary-score">0</span> / 10</h1>
+        <h1 id="summary-title" class="dialog-heading">Final Score: <span id="summary-score">0</span> pts</h1>
         <p id="summary-rank" class="dialog-lead"></p>
 
         <!-- Top 20 Qualifying Name Entry Form -->
@@ -289,7 +358,7 @@
           <p id="qualify-error" class="qualify-error" role="alert" aria-live="assertive"></p>
         </section>
 
-        <!-- Tabs: Global Top 20 vs Your 10-Level Breakdown -->
+        <!-- Tabs: Global Top 20 vs Your Run Breakdown -->
         <div class="summary-tabs" role="tablist" aria-label="Scoreboard views">
           <button
             id="tab-top20"
@@ -309,7 +378,7 @@
             aria-controls="panel-run"
             class="summary-tab"
           >
-            Your 10 Levels
+            Your Run
           </button>
         </div>
 
@@ -322,7 +391,8 @@
                 <tr>
                   <th scope="col">#</th>
                   <th scope="col">Player</th>
-                  <th scope="col">Score</th>
+                  <th scope="col">Points</th>
+                  <th scope="col">Lvls</th>
                   <th scope="col">Time</th>
                   <th scope="col">View</th>
                 </tr>
@@ -335,14 +405,14 @@
         <div id="panel-run" role="tabpanel" aria-labelledby="tab-run" hidden>
           <div class="summary-table-wrap">
             <table class="summary-table">
-              <caption>Results across all 10 memory levels</caption>
+              <caption>Results across completed levels</caption>
               <thead>
                 <tr>
                   <th scope="col">Lvl</th>
                   <th scope="col">Room</th>
                   <th scope="col">Truth</th>
                   <th scope="col">Answer</th>
-                  <th scope="col">Delta</th>
+                  <th scope="col">Points</th>
                 </tr>
               </thead>
               <tbody id="summary-tbody"></tbody>
@@ -350,9 +420,12 @@
           </div>
         </div>
 
-        <form method="dialog" class="dialog-actions">
+        <form method="dialog" class="dialog-actions dialog-actions-spread">
+          <button type="submit" value="menu" class="btn btn-secondary">
+            Main Menu
+          </button>
           <button id="btn-play-again" type="submit" value="restart" class="btn btn-primary btn-lg" autofocus>
-            Play Again (New Randomization)
+            Play Again
           </button>
         </form>
       </div>

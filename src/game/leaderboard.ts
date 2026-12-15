@@ -1,4 +1,4 @@
-import type { CameraMode } from './types';
+import type { CameraMode, GameMode } from './types';
 
 export const LEADERBOARD_LIMIT = 20;
 
@@ -11,8 +11,10 @@ export interface LeaderboardEntry {
   player_name: string;
   score: number;
   correct_count: number;
+  levels_completed: number;
   elapsed_seconds: number;
   camera_mode: CameraMode;
+  game_mode: GameMode;
   created_at: string;
 }
 
@@ -20,13 +22,17 @@ export interface SubmitScorePayload {
   playerName: string;
   score: number;
   correctCount: number;
+  levelsCompleted: number;
   elapsedSeconds: number;
   cameraMode: CameraMode;
+  gameMode: GameMode;
 }
 
-export async function fetchTopLeaderboard(): Promise<LeaderboardEntry[]> {
+export async function fetchTopLeaderboard(mode: GameMode): Promise<LeaderboardEntry[]> {
   const params = new URLSearchParams({
-    select: 'id,player_name,score,correct_count,elapsed_seconds,camera_mode,created_at',
+    select:
+      'id,player_name,score,correct_count,levels_completed,elapsed_seconds,camera_mode,game_mode,created_at',
+    game_mode: `eq.${mode}`,
     order: 'score.desc,elapsed_seconds.asc,created_at.asc',
     limit: String(LEADERBOARD_LIMIT),
   });
@@ -65,7 +71,7 @@ export async function submitLeaderboardScore(
     throw new Error('Please enter a name.');
   }
 
-  const clampedSeconds = Math.max(1, Math.min(1200, Math.round(payload.elapsedSeconds)));
+  const clampedSeconds = Math.max(1, Math.min(86400, Math.round(payload.elapsedSeconds)));
 
   const res = await fetch(ENDPOINT, {
     method: 'POST',
@@ -76,10 +82,12 @@ export async function submitLeaderboardScore(
     },
     body: JSON.stringify({
       player_name: trimmedName,
-      score: Math.max(-10, Math.min(10, Math.round(payload.score))),
-      correct_count: Math.max(0, Math.min(10, Math.round(payload.correctCount))),
+      score: Math.max(-10000, Math.min(100000, Math.round(payload.score))),
+      correct_count: Math.max(0, Math.min(999, Math.round(payload.correctCount))),
+      levels_completed: Math.max(1, Math.min(999, Math.round(payload.levelsCompleted))),
       elapsed_seconds: clampedSeconds,
       camera_mode: payload.cameraMode,
+      game_mode: payload.gameMode,
     }),
   });
 

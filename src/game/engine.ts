@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio';
 import { ThirdPersonController } from './character';
+import { generateProceduralLevel } from './generator';
 import { LEVELS } from './levels';
 import { buildProp } from './props';
 import { getFloorTexture } from './textures';
 import type {
   AnswerKind,
   CameraMode,
+  GameMode,
   GamePhase,
   HudState,
   LevelOutcome,
@@ -14,26 +16,33 @@ import type {
   MutationSpec,
   PropSpec,
   RoomTheme,
+  ScoreBreakdown,
 } from './types';
 
 export interface GameCompletionSummary {
+  gameMode: GameMode;
   outcomes: LevelOutcome[];
   finalScore: number;
   correctCount: number;
+  levelsCompleted: number;
   totalElapsedSeconds: number;
   cameraMode: CameraMode;
+  endedEarly: boolean;
+  outOfLives: boolean;
+  eligibleForLeaderboard: boolean;
 }
 
 export interface EngineCallbacks {
   onHudUpdate: (state: HudState) => void;
   onTeleportPulse: (active: boolean) => void;
-  onLevelComplete: (outcome: LevelOutcome) => void;
+  onLevelComplete: (outcome: LevelOutcome, isRunOver: boolean) => void;
   onGameComplete: (summary: GameCompletionSummary) => void;
   onAnnounce: (message: string, urgent?: boolean) => void;
 }
 
 const PHASE_DURATION_SECONDS = 60;
 const TELEPORT_DURATION_SECONDS = 1.25;
+const ENDLESS_MAX_LIVES = 3;
 
 interface ActiveLevelPlan {
   isDifferent: boolean;
@@ -56,15 +65,24 @@ export class GameEngine {
   private beaconGroup: THREE.Group | null = null;
 
   private phase: GamePhase = 'title';
-  private currentLevelIndex = 0;
+  private paused = false;
+  private gameMode: GameMode = 'classic';
+  private currentLevelNumber = 1;
+  private activeLevel: LevelSpec = LEVELS[0];
+  private activePlan: ActiveLevelPlan = { isDifferent: false, mutation: null };
+  private lastProceduralTheme = -1;
+
   private score = 0;
+  private streak = 0;
+  private livesRemaining = ENDLESS_MAX_LIVES;
   private totalElapsedSeconds = 0;
+  private roomATimeSaved = 0;
   private timeRemaining = PHASE_DURATION_SECONDS;
   private lastTickWholeSecond = PHASE_DURATION_SECONDS;
   private teleportElapsed = 0;
   private teleportSwapped = false;
 
-  private levelPlans: ActiveLevelPlan[] = [];
+  private classicPlans: ActiveLevelPlan[] = [];
   private outcomes: LevelOutcome[] = [];
   private revealFocusPoint: THREE.Vector3 | null = null;
   private revealOrbitAngle = 0;
@@ -102,7 +120,6 @@ export class GameEngine {
     this.controller = new ThirdPersonController(this.renderer.domElement);
     this.scene.add(this.controller.group);
 
-    // Build Level 1 as an atmospheric live 3D backdrop on the title screen
     this.buildRoomForLevel(LEVELS[0], null);
     this.controller.setEnabled(false);
 
@@ -114,22 +131,41 @@ export class GameEngine {
     this.loop();
   }
 
-  public startNewGame(cameraMode?: CameraMode): void {
-    if (cameraMode) {
-      this.controller.setCameraMode(cameraMode);
+  public startNewGame(options?: { cameraMode?: CameraMode; gameMode?: GameMode }): void {
+    if (options?.cameraMode) {
+      this.controller.setCameraMode(options.cameraMode);
     }
+    this.gameMode = options?.gameMode ?? this.gameMode;
+    this.paused = false;
     this.score = 0;
+    this.streak = 0;
+    this.livesRemaining = ENDLESS_MAX_LIVES;
     this.totalElapsedSeconds = 0;
-    this.currentLevelIndex = 0;
+    this.currentLevelNumber = 1;
+    this.lastProceduralTheme = -1;
     this.outcomes = [];
-    this.levelPlans = this.generateRunPlans();
-    this.startLevel(0);
+    this.classicPlans = this.generateClassicPlans();
+    this.startLevel(1);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    const activePhase = this.phase === 'study' || this.phase === 'inspect';
+    this.controller.setEnabled(activePhase && !paused);
+  }
+
+  public endGameEarly(): void {
+    if (this.phase === 'title' || this.phase === 'summary') return;
+    this.paused = false;
+    this.clearBeacon();
+    this.clearTeleportVfx();
+    this.callbacks.onTeleportPulse(false);
+    this.finishRun(true, false);
   }
 
   public setCameraMode(mode: CameraMode): void {
-    const inActiveView = this.phase === 'study' || this.phase === 'inspect';
+    const inActiveView = (this.phase === 'study' || this.phase === 'inspect') && !this.paused;
     this.controller.setCameraMode(mode, inActiveView ? this.camera : undefined);
-    // Keep avatar visible during title/summary orbit backdrop
     if (this.phase === 'title' || this.phase === 'summary') {
       this.controller.setAvatarVisible(true);
     }
@@ -150,38 +186,40 @@ export class GameEngine {
     return this.controller.getCameraMode();
   }
 
+  public getGameMode(): GameMode {
+    return this.gameMode;
+  }
+
   public setVirtualMove(forward: number, right: number): void {
     this.controller.setVirtualMove(forward, right);
   }
 
   public skipStudyToTeleport(): void {
-    if (this.phase !== 'study') return;
+    if (this.phase !== 'study' || this.paused) return;
     this.beginTeleport();
   }
 
   public submitAnswer(answer: 'same' | 'different'): void {
-    if (this.phase !== 'inspect') return;
+    if (this.phase !== 'inspect' || this.paused) return;
     this.resolveLevel(answer);
   }
 
   public advanceAfterReveal(): void {
     if (this.phase !== 'reveal') return;
     this.clearBeacon();
-    if (this.currentLevelIndex + 1 < LEVELS.length) {
-      this.startLevel(this.currentLevelIndex + 1);
+
+    if (this.gameMode === 'classic') {
+      if (this.currentLevelNumber < LEVELS.length) {
+        this.startLevel(this.currentLevelNumber + 1);
+      } else {
+        this.finishRun(false, false);
+      }
     } else {
-      this.phase = 'summary';
-      this.controller.setEnabled(false);
-      this.controller.setAvatarVisible(true);
-      this.pushHud(true);
-      const correctCount = this.outcomes.filter((o) => o.correct).length;
-      this.callbacks.onGameComplete({
-        outcomes: [...this.outcomes],
-        finalScore: this.score,
-        correctCount,
-        totalElapsedSeconds: Math.max(1, Math.round(this.totalElapsedSeconds)),
-        cameraMode: this.controller.getCameraMode(),
-      });
+      if (this.livesRemaining <= 0) {
+        this.finishRun(false, true);
+      } else {
+        this.startLevel(this.currentLevelNumber + 1);
+      }
     }
   }
 
@@ -195,9 +233,34 @@ export class GameEngine {
     return this.phase;
   }
 
-  private generateRunPlans(): ActiveLevelPlan[] {
-    // Balanced mix across 10 levels: 4 Same + 6 Different (shuffled)
-    // Guarantees unpredictable rounds while ensuring most levels showcase subtle differences
+  private finishRun(endedEarly: boolean, outOfLives: boolean): void {
+    this.phase = 'summary';
+    this.controller.setEnabled(false);
+    this.controller.setAvatarVisible(true);
+    this.pushHud(true);
+
+    const correctCount = this.outcomes.filter((o) => o.correct).length;
+    const levelsCompleted = this.outcomes.length;
+
+    // Classic requires finishing all 10 levels to rank; Endless ranks whenever at least 1 level was played
+    const eligibleForLeaderboard =
+      this.gameMode === 'classic' ? !endedEarly && levelsCompleted === LEVELS.length : levelsCompleted >= 1;
+
+    this.callbacks.onGameComplete({
+      gameMode: this.gameMode,
+      outcomes: [...this.outcomes],
+      finalScore: this.score,
+      correctCount,
+      levelsCompleted,
+      totalElapsedSeconds: Math.max(1, Math.round(this.totalElapsedSeconds)),
+      cameraMode: this.controller.getCameraMode(),
+      endedEarly,
+      outOfLives,
+      eligibleForLeaderboard,
+    });
+  }
+
+  private generateClassicPlans(): ActiveLevelPlan[] {
     const flags: boolean[] = [true, true, true, true, true, true, false, false, false, false];
     for (let i = flags.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -214,14 +277,34 @@ export class GameEngine {
     });
   }
 
-  private startLevel(index: number): void {
-    this.currentLevelIndex = index;
-    const level = LEVELS[index];
+  private pickPlanForProcedural(level: LevelSpec): ActiveLevelPlan {
+    // 58% chance of subtle difference, 42% identical so neither answer can be blindly spammed
+    const isDifferent = Math.random() < 0.58 && level.mutations.length > 0;
+    if (!isDifferent) {
+      return { isDifferent: false, mutation: null };
+    }
+    const mutation = level.mutations[Math.floor(Math.random() * level.mutations.length)];
+    return { isDifferent: true, mutation };
+  }
+
+  private startLevel(levelNumber: number): void {
+    this.currentLevelNumber = levelNumber;
     this.clearBeacon();
     this.clearTeleportVfx();
 
-    this.buildRoomForLevel(level, null);
+    if (this.gameMode === 'classic') {
+      this.activeLevel = LEVELS[levelNumber - 1];
+      this.activePlan = this.classicPlans[levelNumber - 1];
+    } else {
+      const generated = generateProceduralLevel(levelNumber, this.lastProceduralTheme);
+      this.lastProceduralTheme = generated.themeIndex;
+      this.activeLevel = generated.level;
+      this.activePlan = this.pickPlanForProcedural(generated.level);
+    }
+
+    this.buildRoomForLevel(this.activeLevel, null);
     this.phase = 'study';
+    this.roomATimeSaved = 0;
     this.timeRemaining = PHASE_DURATION_SECONDS;
     this.lastTickWholeSecond = PHASE_DURATION_SECONDS;
     this.controller.setEnabled(true);
@@ -229,11 +312,12 @@ export class GameEngine {
 
     this.pushHud(true);
     this.callbacks.onAnnounce(
-      `Level ${level.levelNumber}: ${level.title}. Room A — memorize the room in 60 seconds.`,
+      `Level ${this.activeLevel.levelNumber}: ${this.activeLevel.title}. Room A — memorize the room in 60 seconds.`,
     );
   }
 
   private beginTeleport(): void {
+    this.roomATimeSaved = Math.max(0, this.timeRemaining);
     this.phase = 'teleporting';
     this.teleportElapsed = 0;
     this.teleportSwapped = false;
@@ -251,7 +335,7 @@ export class GameEngine {
     this.phase = 'inspect';
     this.timeRemaining = PHASE_DURATION_SECONDS;
     this.lastTickWholeSecond = PHASE_DURATION_SECONDS;
-    this.controller.setEnabled(true);
+    this.controller.setEnabled(!this.paused);
     this.controller.snapCamera(this.camera);
 
     this.pushHud(true);
@@ -261,26 +345,53 @@ export class GameEngine {
   }
 
   private resolveLevel(answer: AnswerKind): void {
-    const level = LEVELS[this.currentLevelIndex];
-    const plan = this.levelPlans[this.currentLevelIndex];
+    const level = this.activeLevel;
+    const plan = this.activePlan;
     const actuallyDifferent = plan.isDifferent;
 
     let correct = false;
     if (answer === 'same' && !actuallyDifferent) correct = true;
     if (answer === 'different' && actuallyDifferent) correct = true;
 
-    const scoreDelta = correct ? 1 : -1;
-    this.score += scoreDelta;
+    const roomBSaved = Math.max(0, this.timeRemaining);
+    let breakdown: ScoreBreakdown;
 
     if (correct) {
+      this.streak += 1;
+      const basePoints = Math.min(300, 100 + (level.levelNumber - 1) * 10);
+      const roomASpeedBonus = Math.round(this.roomATimeSaved); // +1 pt / sec saved in Room A
+      const roomBSpeedBonus = Math.round(roomBSaved) * 2; // +2 pts / sec remaining in Room B
+      const streakBonus = this.streak >= 2 ? 25 * (this.streak - 1) : 0;
+      const totalDelta = basePoints + roomASpeedBonus + roomBSpeedBonus + streakBonus;
+      breakdown = {
+        basePoints,
+        roomASpeedBonus,
+        roomBSpeedBonus,
+        streakBonus,
+        totalDelta,
+      };
       this.sound.playCorrect();
     } else {
+      this.streak = 0;
+      if (this.gameMode === 'endless') {
+        this.livesRemaining = Math.max(0, this.livesRemaining - 1);
+      }
+      breakdown = {
+        basePoints: -100,
+        roomASpeedBonus: 0,
+        roomBSpeedBonus: 0,
+        streakBonus: 0,
+        totalDelta: -100,
+      };
       this.sound.playWrong();
     }
 
-    const differenceDescription = actuallyDifferent && plan.mutation
-      ? plan.mutation.description
-      : 'Both rooms were 100% identical — nothing changed.';
+    this.score += breakdown.totalDelta;
+
+    const differenceDescription =
+      actuallyDifferent && plan.mutation
+        ? plan.mutation.description
+        : 'Both rooms were 100% identical — nothing changed.';
 
     const outcome: LevelOutcome = {
       levelNumber: level.levelNumber,
@@ -289,17 +400,19 @@ export class GameEngine {
       actuallyDifferent,
       answer,
       correct,
-      scoreDelta,
+      scoreDelta: breakdown.totalDelta,
+      breakdown,
+      streakAfter: this.streak,
       totalScoreAfter: this.score,
       differenceDescription,
-      timeRemaining: Math.max(0, this.timeRemaining),
+      roomATimeSaved: this.roomATimeSaved,
+      timeRemaining: roomBSaved,
     };
     this.outcomes.push(outcome);
 
     this.phase = 'reveal';
     this.controller.setEnabled(false);
 
-    // If the room was different, place a glowing beacon at the changed spot for visual clarity
     if (actuallyDifferent && plan.mutation && this.revealFocusPoint) {
       this.spawnRevealBeacon(this.revealFocusPoint);
       this.revealOrbitAngle = Math.atan2(
@@ -308,8 +421,13 @@ export class GameEngine {
       );
     }
 
+    const isRunOver =
+      this.gameMode === 'classic'
+        ? this.currentLevelNumber >= LEVELS.length
+        : this.livesRemaining <= 0;
+
     this.pushHud(true);
-    this.callbacks.onLevelComplete(outcome);
+    this.callbacks.onLevelComplete(outcome, isRunOver);
   }
 
   private buildRoomForLevel(level: LevelSpec, mutation: MutationSpec | null): void {
@@ -327,7 +445,6 @@ export class GameEngine {
 
     const { width, depth, height, wallColor, ceilingColor, floorStyle, trimColor } = level.room;
 
-    // Floor
     const floorTex = getFloorTexture(floorStyle);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
@@ -339,7 +456,6 @@ export class GameEngine {
     floor.receiveShadow = true;
     roomGroup.add(floor);
 
-    // Ceiling
     const ceilMat = new THREE.MeshStandardMaterial({
       color: ceilingColor ?? '#f8f7f4',
       roughness: 0.92,
@@ -350,7 +466,6 @@ export class GameEngine {
     ceiling.position.y = height;
     roomGroup.add(ceiling);
 
-    // Walls (4 interior sides with baseboards and crown trim)
     const wallMat = new THREE.MeshStandardMaterial({
       color: wallColor,
       roughness: 0.88,
@@ -370,7 +485,6 @@ export class GameEngine {
       wall.receiveShadow = true;
       roomGroup.add(wall);
 
-      // Baseboard
       const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.04), trimMat);
       base.position.set(
         x + Math.sin(rotY) * (wallThickness / 2 + 0.015),
@@ -380,7 +494,6 @@ export class GameEngine {
       base.rotation.y = rotY;
       roomGroup.add(base);
 
-      // Crown molding
       const crown = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, 0.04), trimMat);
       crown.position.set(
         x + Math.sin(rotY) * (wallThickness / 2 + 0.015),
@@ -391,16 +504,13 @@ export class GameEngine {
       roomGroup.add(crown);
     };
 
-    // North (-Z), South (+Z), West (-X), East (+X)
     addWall(width + wallThickness, 0, -depth / 2 - wallThickness / 2, 0);
     addWall(width + wallThickness, 0, depth / 2 + wallThickness / 2, Math.PI);
     addWall(depth + wallThickness, -width / 2 - wallThickness / 2, 0, Math.PI / 2);
     addWall(depth + wallThickness, width / 2 + wallThickness / 2, 0, -Math.PI / 2);
 
-    // Lighting rig
     this.buildLights(level.room);
 
-    // Build props (applying mutation if Room B is different)
     const colliders: THREE.Box2[] = [];
     this.revealFocusPoint = null;
 
@@ -455,8 +565,8 @@ export class GameEngine {
     key.shadow.mapSize.width = 2048;
     key.shadow.mapSize.height = 2048;
     key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 22;
-    const extent = Math.max(room.width, room.depth) * 0.7;
+    key.shadow.camera.far = 24;
+    const extent = Math.max(room.width, room.depth) * 0.72;
     key.shadow.camera.left = -extent;
     key.shadow.camera.right = extent;
     key.shadow.camera.top = extent;
@@ -565,55 +675,59 @@ export class GameEngine {
       );
       this.camera.lookAt(0, 1.0, -0.8);
     } else if (this.phase === 'study' || this.phase === 'inspect') {
-      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-      this.totalElapsedSeconds += dt;
-      this.controller.update(dt, this.camera);
+      if (!this.paused) {
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+        this.totalElapsedSeconds += dt;
+        this.controller.update(dt, this.camera);
 
-      const wholeSec = Math.ceil(this.timeRemaining);
-      if (wholeSec < this.lastTickWholeSecond && wholeSec > 0 && wholeSec <= 10) {
-        this.sound.playTick(wholeSec <= 5);
-      }
-      this.lastTickWholeSecond = wholeSec;
+        const wholeSec = Math.ceil(this.timeRemaining);
+        if (wholeSec < this.lastTickWholeSecond && wholeSec > 0 && wholeSec <= 10) {
+          this.sound.playTick(wholeSec <= 5);
+        }
+        this.lastTickWholeSecond = wholeSec;
 
-      if (this.timeRemaining <= 0) {
-        if (this.phase === 'study') {
-          this.beginTeleport();
-        } else {
-          this.resolveLevel('timeout');
+        if (this.timeRemaining <= 0) {
+          if (this.phase === 'study') {
+            this.beginTeleport();
+          } else {
+            this.resolveLevel('timeout');
+          }
         }
       }
     } else if (this.phase === 'teleporting') {
-      this.teleportElapsed += dt;
-      const progress = Math.min(1, this.teleportElapsed / TELEPORT_DURATION_SECONDS);
+      if (!this.paused) {
+        this.teleportElapsed += dt;
+        const progress = Math.min(1, this.teleportElapsed / TELEPORT_DURATION_SECONDS);
 
-      if (this.teleportGroup) {
-        const ring = this.teleportGroup.getObjectByName('sweepRing');
-        if (ring) {
-          ring.position.y = 0.1 + Math.sin(progress * Math.PI) * 2.1;
-          ring.scale.setScalar(1 + Math.sin(progress * Math.PI) * 0.25);
-        }
-      }
-
-      if (!this.teleportSwapped && progress >= 0.5) {
-        this.teleportSwapped = true;
-        const level = LEVELS[this.currentLevelIndex];
-        const plan = this.levelPlans[this.currentLevelIndex];
-        this.buildRoomForLevel(level, plan.isDifferent ? plan.mutation : null);
-        this.controller.snapCamera(this.camera);
         if (this.teleportGroup) {
-          this.teleportGroup.position.set(level.spawn[0], 0, level.spawn[1]);
+          const ring = this.teleportGroup.getObjectByName('sweepRing');
+          if (ring) {
+            ring.position.y = 0.1 + Math.sin(progress * Math.PI) * 2.1;
+            ring.scale.setScalar(1 + Math.sin(progress * Math.PI) * 0.25);
+          }
         }
-      }
 
-      if (progress >= 1) {
-        this.finishTeleportIntoRoomB();
+        if (!this.teleportSwapped && progress >= 0.5) {
+          this.teleportSwapped = true;
+          const level = this.activeLevel;
+          const plan = this.activePlan;
+          this.buildRoomForLevel(level, plan.isDifferent ? plan.mutation : null);
+          this.controller.snapCamera(this.camera);
+          if (this.teleportGroup) {
+            this.teleportGroup.position.set(level.spawn[0], 0, level.spawn[1]);
+          }
+        }
+
+        if (progress >= 1) {
+          this.finishTeleportIntoRoomB();
+        }
       }
     } else if (this.phase === 'reveal') {
       if (this.beaconGroup && this.revealFocusPoint) {
         const pulse = 1 + Math.sin(now * 0.006) * 0.16;
         this.beaconGroup.scale.setScalar(pulse);
         this.revealOrbitAngle += dt * 0.35;
-        const level = LEVELS[this.currentLevelIndex];
+        const level = this.activeLevel;
         const maxW = level.room.width / 2 - 0.55;
         const maxD = level.room.depth / 2 - 0.55;
         const targetPos = new THREE.Vector3(
@@ -636,7 +750,7 @@ export class GameEngine {
 
   private pushHud(force: boolean): void {
     if (!force && (this.phase === 'title' || this.phase === 'summary')) return;
-    const level = LEVELS[this.currentLevelIndex] ?? LEVELS[0];
+    const level = this.activeLevel;
     const roomLabel =
       this.phase === 'teleporting'
         ? 'TELEPORTING'
@@ -646,14 +760,18 @@ export class GameEngine {
 
     this.callbacks.onHudUpdate({
       phase: this.phase,
+      gameMode: this.gameMode,
       levelNumber: level.levelNumber,
-      totalLevels: LEVELS.length,
+      totalLevels: this.gameMode === 'classic' ? LEVELS.length : null,
       levelTitle: level.title,
       difficultyLabel: level.difficultyLabel,
       roomLabel,
       timeRemaining: this.timeRemaining,
       maxTime: PHASE_DURATION_SECONDS,
       score: this.score,
+      streak: this.streak,
+      livesRemaining: this.gameMode === 'endless' ? this.livesRemaining : null,
+      maxLives: this.gameMode === 'endless' ? ENDLESS_MAX_LIVES : null,
       muted: this.sound.isMuted(),
       cameraMode: this.controller.getCameraMode(),
     });

@@ -38,7 +38,17 @@ export type PropKind =
   | 'cushion'
   | 'candle'
   | 'blueprintRoll'
-  | 'orbStand';
+  | 'orbStand'
+  | 'bed'
+  | 'tvStand'
+  | 'fireplace'
+  | 'piano'
+  | 'aquarium'
+  | 'chessTable'
+  | 'mirror'
+  | 'floorFan'
+  | 'coatRack'
+  | 'guitarStand';
 
 export interface PropSpec {
   id: string;
@@ -90,6 +100,9 @@ export interface LevelSpec {
   mutations: MutationSpec[];
 }
 
+export type GameMode = 'classic' | 'endless';
+export type CameraMode = 'third-person' | 'first-person';
+
 export type GamePhase =
   | 'title'
   | 'study'
@@ -100,6 +113,14 @@ export type GamePhase =
 
 export type AnswerKind = 'same' | 'different' | 'timeout';
 
+export interface ScoreBreakdown {
+  basePoints: number;
+  roomASpeedBonus: number;
+  roomBSpeedBonus: number;
+  streakBonus: number;
+  totalDelta: number;
+}
+
 export interface LevelOutcome {
   levelNumber: number;
   levelTitle: string;
@@ -108,23 +129,28 @@ export interface LevelOutcome {
   answer: AnswerKind;
   correct: boolean;
   scoreDelta: number;
+  breakdown: ScoreBreakdown;
+  streakAfter: number;
   totalScoreAfter: number;
   differenceDescription: string;
+  roomATimeSaved: number;
   timeRemaining: number;
 }
 
-export type CameraMode = 'third-person' | 'first-person';
-
 export interface HudState {
   phase: GamePhase;
+  gameMode: GameMode;
   levelNumber: number;
-  totalLevels: number;
+  totalLevels: number | null;
   levelTitle: string;
   difficultyLabel: DifficultyLabel;
   roomLabel: 'ROOM A · MEMORIZE' | 'ROOM B · INSPECT' | 'TELEPORTING';
   timeRemaining: number;
   maxTime: number;
   score: number;
+  streak: number;
+  livesRemaining: number | null;
+  maxLives: number | null;
   muted: boolean;
   cameraMode: CameraMode;
 }

@@ -68,6 +68,7 @@ const DEFAULT_NON_COLLIDING = new Set([
   'painting',
   'wallClock',
   'windowFrame',
+  'mirror',
   'ceilingLight',
   'booksStack',
   'mug',
@@ -617,6 +618,229 @@ export function buildProp(spec: PropSpec): BuiltProp {
       orb.position.set(0, 0.24, 0);
       orb.castShadow = true;
       group.add(orb);
+      break;
+    }
+
+    case 'bed': {
+      const frameMat = wood;
+      const duvetMat = mat(primary, 0.88, 0.02);
+      const pillowMat = mat(accent, 0.9, 0.02);
+      const sheetMat = mat('#f5f3ee', 0.86, 0.02);
+      // Frame & headboard
+      group.add(box(1.66, 0.24, 2.08, frameMat, 0, 0.22, 0));
+      group.add(box(1.72, 1.05, 0.12, darkWood, 0, 0.62, -1.0));
+      // Mattress + folded blanket
+      group.add(box(1.56, 0.22, 1.96, sheetMat, 0, 0.44, 0.02));
+      group.add(box(1.58, 0.12, 1.32, duvetMat, 0, 0.54, 0.34));
+      // Two pillows
+      group.add(box(0.58, 0.14, 0.36, pillowMat, -0.38, 0.6, -0.7));
+      group.add(box(0.58, 0.14, 0.36, pillowMat, 0.38, 0.6, -0.7));
+      for (const lx of [-0.74, 0.74]) {
+        for (const lz of [-0.94, 0.94]) {
+          group.add(box(0.08, 0.12, 0.08, darkWood, lx, 0.06, lz));
+        }
+      }
+      break;
+    }
+
+    case 'tvStand': {
+      const standMat = mat(primary, 0.55, 0.08);
+      const bezelMat = mat('#111827', 0.35, 0.5);
+      const isLit = spec.lit !== false;
+      const tex = getMonitorTexture(spec.variant ?? 'chart');
+      const screenMat = isLit
+        ? new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.42,
+            roughness: 0.18,
+          })
+        : mat('#0c1018', 0.15, 0.2);
+      group.add(box(1.68, 0.48, 0.48, standMat, 0, 0.3, 0));
+      group.add(box(0.76, 0.34, 0.03, mat(accent, 0.5, 0.1), -0.4, 0.3, 0.245));
+      group.add(box(0.76, 0.34, 0.03, mat(accent, 0.5, 0.1), 0.4, 0.3, 0.245));
+      // TV panel
+      group.add(box(0.32, 0.04, 0.2, bezelMat, 0, 0.56, 0));
+      group.add(box(0.08, 0.16, 0.06, bezelMat, 0, 0.66, -0.02));
+      group.add(box(1.36, 0.78, 0.05, bezelMat, 0, 1.08, -0.02));
+      const tvPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.68), screenMat);
+      tvPlane.position.set(0, 1.08, 0.008);
+      group.add(tvPlane);
+      break;
+    }
+
+    case 'fireplace': {
+      const stoneMat = mat(primary, 0.82, 0.04);
+      const mantelMat = mat(accent, 0.52, 0.06);
+      const hearthMat = mat('#1c1917', 0.9, 0.02);
+      const isLit = spec.lit !== false;
+      // Surround & mantel shelf
+      group.add(box(1.56, 1.18, 0.46, stoneMat, 0, 0.59, 0));
+      group.add(box(1.72, 0.1, 0.56, mantelMat, 0, 1.22, 0.02));
+      group.add(box(0.92, 0.74, 0.36, hearthMat, 0, 0.42, 0.08));
+      // Logs
+      const log1 = cyl(0.06, 0.06, 0.56, darkWood, 0, 0.14, 0.12, 10);
+      log1.rotation.z = Math.PI / 2;
+      group.add(log1);
+      if (isLit) {
+        const flameMat = mat('#ff8c1a', 0.2, 0, {
+          emissive: new THREE.Color('#ff6b00'),
+          emissiveIntensity: 1.5,
+        });
+        const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 10), flameMat);
+        f1.position.set(-0.12, 0.34, 0.12);
+        const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 10), flameMat);
+        f2.position.set(0.06, 0.38, 0.1);
+        group.add(f1, f2);
+        const fireLight = new THREE.PointLight('#ff9436', 2.2, 5.8, 1.8);
+        fireLight.position.set(0, 0.45, 0.45);
+        group.add(fireLight);
+      }
+      break;
+    }
+
+    case 'piano': {
+      const bodyMat = mat(primary, 0.25, 0.15);
+      const keysMat = mat('#f8fafc', 0.3, 0.05);
+      const trimMat = mat(accent, 0.32, 0.65);
+      group.add(box(1.48, 1.18, 0.52, bodyMat, 0, 0.59, -0.06));
+      group.add(box(1.48, 0.14, 0.32, bodyMat, 0, 0.72, 0.24));
+      group.add(box(1.32, 0.05, 0.22, keysMat, 0, 0.81, 0.27));
+      // Black keys strip
+      for (let k = -5; k <= 5; k++) {
+        if (k === -2 || k === 2) continue;
+        group.add(box(0.05, 0.04, 0.12, mat('#111827', 0.4, 0.1), k * 0.11, 0.845, 0.22));
+      }
+      // Brass pedals & music rack
+      group.add(box(0.56, 0.26, 0.03, trimMat, 0, 1.04, 0.21));
+      group.add(box(0.06, 0.03, 0.12, brass, -0.1, 0.04, 0.22));
+      group.add(box(0.06, 0.03, 0.12, brass, 0.1, 0.04, 0.22));
+      break;
+    }
+
+    case 'aquarium': {
+      const standMat = mat(primary, 0.52, 0.08);
+      const isLit = spec.lit !== false;
+      const waterMat = mat(accent, 0.15, 0.12, {
+        emissive: isLit ? new THREE.Color(accent) : new THREE.Color('#000000'),
+        emissiveIntensity: isLit ? 0.48 : 0.05,
+        transparent: true,
+        opacity: 0.82,
+      });
+      group.add(box(1.16, 0.74, 0.46, standMat, 0, 0.37, 0));
+      group.add(box(1.12, 0.58, 0.42, waterMat, 0, 1.04, 0));
+      // Rim top & bottom
+      group.add(box(1.16, 0.05, 0.46, metal, 0, 0.75, 0));
+      group.add(box(1.16, 0.06, 0.46, metal, 0, 1.34, 0));
+      // Decorative coral/fish dots inside
+      const fish1 = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), mat('#fb923c', 0.3, 0.1));
+      fish1.scale.set(1.5, 0.8, 0.6);
+      fish1.position.set(-0.22, 1.08, 0.04);
+      const fish2 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), mat('#facc15', 0.3, 0.1));
+      fish2.scale.set(1.4, 0.8, 0.6);
+      fish2.position.set(0.24, 0.98, -0.02);
+      group.add(fish1, fish2);
+      if (isLit) {
+        const tankLight = new THREE.PointLight(accent, 1.2, 3.8, 1.8);
+        tankLight.position.set(0, 1.15, 0.3);
+        group.add(tankLight);
+      }
+      break;
+    }
+
+    case 'chessTable': {
+      const tableMat = mat(primary, 0.45, 0.08);
+      group.add(box(0.76, 0.06, 0.76, tableMat, 0, 0.72, 0));
+      group.add(cyl(0.06, 0.09, 0.68, darkWood, 0, 0.35, 0, 16));
+      group.add(cyl(0.28, 0.32, 0.05, darkWood, 0, 0.025, 0, 20));
+      // Checkered mini board (4x4 stylized tiles)
+      const lightTile = mat('#f3ead8', 0.4, 0.04);
+      const darkTile = mat(accent, 0.4, 0.08);
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          group.add(
+            box(0.13, 0.015, 0.13, (r + c) % 2 === 0 ? lightTile : darkTile, -0.195 + c * 0.13, 0.758, -0.195 + r * 0.13),
+          );
+        }
+      }
+      // A few tall chess pieces
+      group.add(cyl(0.02, 0.032, 0.12, mat('#f8fafc', 0.3, 0.1), -0.195, 0.82, -0.195, 10));
+      group.add(cyl(0.02, 0.032, 0.14, mat('#1e293b', 0.3, 0.1), 0.195, 0.83, 0.065, 10));
+      group.add(cyl(0.02, 0.032, 0.11, mat('#f8fafc', 0.3, 0.1), 0.065, 0.815, -0.065, 10));
+      break;
+    }
+
+    case 'mirror': {
+      const frameMat = mat(primary, 0.32, 0.65);
+      const glassMat = mat(accent, 0.06, 0.88, {
+        emissive: new THREE.Color('#94a3b8'),
+        emissiveIntensity: 0.14,
+      });
+      group.add(box(0.92, 1.38, 0.06, frameMat, 0, 0, 0));
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.24), glassMat);
+      pane.position.set(0, 0, 0.034);
+      group.add(pane);
+      break;
+    }
+
+    case 'floorFan': {
+      const frameMat = mat(primary, 0.38, 0.62);
+      const bladeMat = mat(accent, 0.45, 0.25);
+      group.add(cyl(0.22, 0.24, 0.04, frameMat, 0, 0.02, 0, 20));
+      group.add(cyl(0.026, 0.03, 1.08, frameMat, 0, 0.56, 0, 12));
+      const cage = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.022, 10, 28), frameMat);
+      cage.position.set(0, 1.18, 0.02);
+      group.add(cage);
+      group.add(cyl(0.055, 0.055, 0.1, frameMat, 0, 1.18, -0.02, 14));
+      for (let i = 0; i < 3; i++) {
+        const blade = box(0.08, 0.22, 0.015, bladeMat, 0, 0, 0);
+        const a = (i / 3) * Math.PI * 2;
+        blade.position.set(Math.cos(a) * 0.12, 1.18 + Math.sin(a) * 0.12, 0.03);
+        blade.rotation.z = a - Math.PI / 2;
+        group.add(blade);
+      }
+      break;
+    }
+
+    case 'coatRack': {
+      const poleMat = mat(primary, 0.55, 0.15);
+      const hatMat = mat(accent, 0.85, 0.02);
+      group.add(cyl(0.24, 0.28, 0.05, poleMat, 0, 0.025, 0, 18));
+      group.add(cyl(0.032, 0.042, 1.66, poleMat, 0, 0.85, 0, 14));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const hook = cyl(0.014, 0.014, 0.22, brass, Math.cos(a) * 0.1, 1.56, Math.sin(a) * 0.1, 8);
+        hook.rotation.z = -Math.cos(a) * 0.8;
+        hook.rotation.x = Math.sin(a) * 0.8;
+        group.add(hook);
+      }
+      // Hat resting on top
+      group.add(cyl(0.2, 0.22, 0.03, hatMat, 0, 1.69, 0, 20));
+      group.add(cyl(0.11, 0.13, 0.12, hatMat, 0, 1.76, 0, 18));
+      break;
+    }
+
+    case 'guitarStand': {
+      const bodyMat = mat(primary, 0.35, 0.14);
+      const neckMat = mat(accent, 0.58, 0.08);
+      // Stand tripod
+      group.add(box(0.32, 0.03, 0.28, metal, 0, 0.02, 0));
+      group.add(cyl(0.018, 0.018, 0.72, metal, 0, 0.36, -0.08, 10));
+      // Guitar tilted slightly back
+      const guitar = new THREE.Group();
+      guitar.position.set(0, 0.38, 0.03);
+      guitar.rotation.x = -0.18;
+      const lower = cyl(0.2, 0.2, 0.09, bodyMat, 0, -0.1, 0, 20);
+      lower.rotation.x = Math.PI / 2;
+      const upper = cyl(0.145, 0.145, 0.09, bodyMat, 0, 0.12, 0, 20);
+      upper.rotation.x = Math.PI / 2;
+      const hole = cyl(0.055, 0.055, 0.096, mat('#1c1917', 0.9, 0), 0, 0.02, 0, 16);
+      hole.rotation.x = Math.PI / 2;
+      guitar.add(lower, upper, hole);
+      guitar.add(box(0.055, 0.56, 0.035, neckMat, 0, 0.52, -0.01));
+      guitar.add(box(0.085, 0.14, 0.035, darkWood, 0, 0.84, -0.01));
+      group.add(guitar);
       break;
     }
   }
