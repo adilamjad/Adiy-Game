@@ -213,19 +213,15 @@ async function loadStandaloneLeaderboard(): Promise<void> {
   const modeLabel = standaloneLbMode === 'classic' ? 'Classic (10 Levels)' : 'Endless (Infinite)';
   lbModalStatus.textContent = `Loading ${modeLabel} Top 20…`;
   lbModalTableWrap.hidden = true;
-  try {
-    const entries = await fetchTopLeaderboard(standaloneLbMode);
-    if (entries.length === 0) {
-      lbModalStatus.textContent = `No ${modeLabel} scores yet — be the first to claim #1!`;
-      return;
-    }
-    lbModalStatus.textContent = `Top ${entries.length} ${modeLabel} scores (ties broken by fastest run).`;
-    renderLeaderboardRows(lbModalTbody, entries, savedEntryId);
-    lbModalTableWrap.hidden = false;
-  } catch {
-    lbModalStatus.textContent =
-      'Could not load the Global Top 20 right now. Check your connection and try again.';
+  const { entries, source } = await fetchTopLeaderboard(standaloneLbMode);
+  const scopeLabel = source === 'global' ? 'Global' : 'Local (offline/sandbox)';
+  if (entries.length === 0) {
+    lbModalStatus.textContent = `No ${modeLabel} ${scopeLabel.toLowerCase()} scores yet — be the first to claim #1!`;
+    return;
   }
+  lbModalStatus.textContent = `${scopeLabel} Top ${entries.length} · ${modeLabel} (ties broken by fastest run).`;
+  renderLeaderboardRows(lbModalTbody, entries, savedEntryId);
+  lbModalTableWrap.hidden = false;
 }
 
 function setSummaryTab(tab: 'top20' | 'run'): void {
@@ -442,7 +438,11 @@ function showSummaryDialog(summary: GameCompletionSummary): void {
   qualifyError.textContent = '';
   btnSubmitScore.disabled = false;
   btnSubmitScore.textContent = 'Save to Top 20';
-  playerNameInput.value = window.localStorage.getItem('echoRoomPlayerName') ?? '';
+  try {
+    playerNameInput.value = window.localStorage.getItem('echoRoomPlayerName') ?? '';
+  } catch {
+    playerNameInput.value = '';
+  }
 
   setSummaryTab('top20');
   summaryLbStatus.textContent = 'Checking Global Top 20…';
@@ -456,37 +456,35 @@ function showSummaryDialog(summary: GameCompletionSummary): void {
 
 async function hydrateSummaryLeaderboard(summary: GameCompletionSummary): Promise<void> {
   const modeName = summary.gameMode === 'classic' ? 'Classic' : 'Endless';
-  try {
-    const entries = await fetchTopLeaderboard(summary.gameMode);
-    const makesTop20 =
-      summary.eligibleForLeaderboard &&
-      qualifiesForLeaderboard(entries, summary.finalScore, summary.totalElapsedSeconds);
+  const { entries, source } = await fetchTopLeaderboard(summary.gameMode);
+  const scope = source === 'global' ? 'Global' : 'Local';
+  tabTop20.textContent = `${modeName} ${scope} Top 20`;
 
-    if (entries.length > 0) {
-      renderLeaderboardRows(summaryLbTbody, entries, savedEntryId);
-      summaryLbWrap.hidden = false;
-      summaryLbStatus.textContent = makesTop20
-        ? `Your run beats the ${modeName} Top 20 cutoff — enter your name above to lock it in!`
-        : summary.eligibleForLeaderboard
-          ? `${modeName} Global Top 20 (ties broken by fastest completion time).`
-          : `${modeName} Global Top 20 (unranked early exit).`;
-    } else {
-      summaryLbWrap.hidden = true;
-      summaryLbStatus.textContent = makesTop20
-        ? `No ${modeName} scores yet — claim #1 above!`
-        : `No ${modeName} scores yet.`;
-    }
+  const makesTop20 =
+    summary.eligibleForLeaderboard &&
+    qualifiesForLeaderboard(entries, summary.finalScore, summary.totalElapsedSeconds);
 
-    if (makesTop20) {
-      qualifyCard.hidden = false;
-      playerNameInput.focus();
-      announce(
-        `Congratulations! You made the ${modeName} Global Top 20. Enter your name to save your score.`,
-      );
-    }
-  } catch {
-    summaryLbStatus.textContent = 'Offline — could not reach the Global Top 20 right now.';
-    setSummaryTab('run');
+  if (entries.length > 0) {
+    renderLeaderboardRows(summaryLbTbody, entries, savedEntryId);
+    summaryLbWrap.hidden = false;
+    summaryLbStatus.textContent = makesTop20
+      ? `Your run beats the ${modeName} ${scope} Top 20 cutoff — enter your name above to lock it in!`
+      : summary.eligibleForLeaderboard
+        ? `${modeName} ${scope} Top 20 (ties broken by fastest completion time).`
+        : `${modeName} ${scope} Top 20 (unranked early exit).`;
+  } else {
+    summaryLbWrap.hidden = true;
+    summaryLbStatus.textContent = makesTop20
+      ? `No ${modeName} ${scope.toLowerCase()} scores yet — claim #1 above!`
+      : `No ${modeName} ${scope.toLowerCase()} scores yet.`;
+  }
+
+  if (makesTop20) {
+    qualifyCard.hidden = false;
+    playerNameInput.focus();
+    announce(
+      `Congratulations! You made the ${modeName} ${scope} Top 20. Enter your name to save your score.`,
+    );
   }
 }
 
@@ -624,8 +622,12 @@ qualifyForm.addEventListener('submit', async (e) => {
   btnSubmitScore.textContent = 'Saving…';
 
   try {
-    window.localStorage.setItem('echoRoomPlayerName', trimmed);
-    const created = await submitLeaderboardScore({
+    try {
+      window.localStorage.setItem('echoRoomPlayerName', trimmed);
+    } catch {
+      // Ignore storage access errors in strict sandboxed iframes
+    }
+    const { entry: created, source: submitSource } = await submitLeaderboardScore({
       playerName: trimmed,
       score: activeSummary.finalScore,
       correctCount: activeSummary.correctCount,
@@ -637,7 +639,10 @@ qualifyForm.addEventListener('submit', async (e) => {
     savedEntryId = created.id;
     qualifyCard.hidden = true;
 
-    const updatedEntries = await fetchTopLeaderboard(activeSummary.gameMode);
+    const { entries: updatedEntries, source: listSource } = await fetchTopLeaderboard(
+      activeSummary.gameMode,
+    );
+    const scope = submitSource === 'global' && listSource === 'global' ? 'Global' : 'Local';
     renderLeaderboardRows(summaryLbTbody, updatedEntries, savedEntryId);
     summaryLbWrap.hidden = false;
     setSummaryTab('top20');
@@ -646,8 +651,8 @@ qualifyForm.addEventListener('submit', async (e) => {
     const modeName = activeSummary.gameMode === 'classic' ? 'Classic' : 'Endless';
     summaryLbStatus.textContent =
       newRank > 0
-        ? `Saved! You are ranked #${newRank} on the ${modeName} Global Top 20.`
-        : `Score saved to the ${modeName} Global Leaderboard!`;
+        ? `Saved! You are ranked #${newRank} on the ${modeName} ${scope} Top 20.`
+        : `Score saved to the ${modeName} ${scope} Leaderboard!`;
     announce(summaryLbStatus.textContent);
   } catch {
     qualifyError.textContent = 'Could not save your score right now. Please try again.';

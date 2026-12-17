@@ -16,10 +16,11 @@ A 10-level 3D spatial memory game built with Three.js, TypeScript, and Vite.
 - **Desktop:** `W` `A` `S` `D` / Arrow keys to move · Click-drag or `Q` / `E` to look/orbit · Scroll wheel to zoom (3rd-person) · `V` switch view · `1` / `2` answer · `M` mute
 - **Phone / Tablet:** Left on-screen joystick to walk · Drag anywhere to look/orbit · Pinch to zoom (3rd-person) · Tap view / Same / Different buttons
 
-## Local Development
+## Local Development & Portal Packaging
 ```sh
 npm install
-npm run dev
+npm run dev      # local dev server
+npm run package  # builds dist/ and creates release/echo-room.zip for Poki, CrazyGames, or Itch.io
 ```
 
 ## Updating the Live Game
