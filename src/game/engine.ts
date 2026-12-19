@@ -229,6 +229,11 @@ export class GameEngine {
     return muted;
   }
 
+  public setSdkForcedMute(forced: boolean): void {
+    this.sound.setForcedMuted(forced);
+    this.pushHud(true);
+  }
+
   public getPhase(): GamePhase {
     return this.phase;
   }

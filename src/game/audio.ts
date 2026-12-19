@@ -1,22 +1,27 @@
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private muted = false;
+  private userMuted = false;
+  private forcedMuted = false;
 
   public isMuted(): boolean {
-    return this.muted;
+    return this.userMuted || this.forcedMuted;
   }
 
   public setMuted(muted: boolean): void {
-    this.muted = muted;
+    this.userMuted = muted;
+  }
+
+  public setForcedMuted(forced: boolean): void {
+    this.forcedMuted = forced;
   }
 
   public toggleMute(): boolean {
-    this.muted = !this.muted;
-    return this.muted;
+    this.userMuted = !this.userMuted;
+    return this.isMuted();
   }
 
   private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.isMuted()) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;

@@ -1,3 +1,4 @@
+import { CrazyGamesBridge } from './game/crazygames';
 import { GameEngine, type GameCompletionSummary } from './game/engine';
 import {
   fetchTopLeaderboard,
@@ -313,6 +314,10 @@ function updateHud(state: HudState): void {
 }
 
 function showRevealDialog(outcome: LevelOutcome, isRunOver: boolean): void {
+  crazyGames.gameplayStop();
+  if (outcome.correct && outcome.streakAfter >= 3) {
+    crazyGames.happytime();
+  }
   revealLevelTag.textContent = `Level ${outcome.levelNumber} · ${outcome.levelTitle}`;
   revealActual.textContent = outcome.actuallyDifferent ? 'Different' : 'Same';
   revealChoice.textContent =
@@ -374,6 +379,10 @@ function showRevealDialog(outcome: LevelOutcome, isRunOver: boolean): void {
 }
 
 function showSummaryDialog(summary: GameCompletionSummary): void {
+  crazyGames.gameplayStop();
+  if (!summary.endedEarly && summary.finalScore >= 1000) {
+    crazyGames.happytime();
+  }
   activeSummary = summary;
   savedEntryId = null;
 
@@ -488,6 +497,8 @@ async function hydrateSummaryLeaderboard(summary: GameCompletionSummary): Promis
   }
 }
 
+const crazyGames = new CrazyGamesBridge();
+
 const engine = new GameEngine(canvasRoot, {
   onHudUpdate: updateHud,
   onTeleportPulse: (active) => {
@@ -497,6 +508,11 @@ const engine = new GameEngine(canvasRoot, {
   onGameComplete: showSummaryDialog,
   onAnnounce: announce,
 });
+
+void crazyGames.init((forcedMute) => {
+  engine.setSdkForcedMute(forcedMute);
+});
+crazyGames.notifyLoaded();
 
 function getSelectedStartOptions(): { cameraMode: CameraMode; gameMode: GameMode } {
   const camChecked = dialogStart.querySelector<HTMLInputElement>('input[name="camera-mode"]:checked');
@@ -511,6 +527,7 @@ function openEndGameConfirm(): void {
   const phase = engine.getPhase();
   if (phase === 'title' || phase === 'summary') return;
   engine.setPaused(true);
+  crazyGames.gameplayStop();
   endConfirmCopy.textContent =
     engine.getGameMode() === 'classic'
       ? 'You can view your current run summary, but ending Classic Mode before Level 10 will not rank on the Classic Global Top 20.'
@@ -526,6 +543,7 @@ dialogStart.addEventListener('close', () => {
     const opts = getSelectedStartOptions();
     document.title = 'Level 1 | Echo Room';
     engine.startNewGame(opts);
+    crazyGames.gameplayStart();
     canvasRoot.focus();
   }
 });
@@ -538,6 +556,10 @@ dialogEndConfirm.addEventListener('close', () => {
     engine.endGameEarly();
   } else {
     engine.setPaused(false);
+    const p = engine.getPhase();
+    if (p === 'study' || p === 'inspect' || p === 'teleporting') {
+      crazyGames.gameplayStart();
+    }
     canvasRoot.focus();
   }
 });
@@ -547,6 +569,10 @@ dialogReveal.addEventListener('close', () => {
   dialogReveal.returnValue = '';
   if (val === 'next') {
     engine.advanceAfterReveal();
+    const p = engine.getPhase();
+    if (p === 'study' || p === 'inspect') {
+      crazyGames.gameplayStart();
+    }
     canvasRoot.focus();
   }
 });
@@ -557,8 +583,10 @@ dialogSummary.addEventListener('close', () => {
   if (val === 'restart') {
     document.title = 'Level 1 | Echo Room';
     engine.startNewGame();
+    crazyGames.gameplayStart();
     canvasRoot.focus();
   } else if (val === 'menu') {
+    crazyGames.gameplayStop();
     document.title = 'Echo Room — 3D Memory Challenge';
     dialogStart.showModal();
   }
@@ -747,29 +775,69 @@ function releaseJoystick(e: PointerEvent): void {
 joystickBase.addEventListener('pointerup', releaseJoystick);
 joystickBase.addEventListener('pointercancel', releaseJoystick);
 
-// Keyboard shortcuts for view toggle, mute, and quick answering
-window.addEventListener('keydown', (e) => {
-  if (e.repeat) return;
-  const noDialogOpen =
-    !dialogStart.open &&
-    !dialogEndConfirm.open &&
-    !dialogLeaderboard.open &&
-    !dialogReveal.open &&
-    !dialogSummary.open;
-  if (noDialogOpen && (e.key === 'm' || e.key === 'M')) {
-    engine.toggleMute();
-  }
-  if (noDialogOpen && (e.key === 'v' || e.key === 'V')) {
-    engine.toggleCameraMode();
-  }
-  if (noDialogOpen && engine.getPhase() === 'inspect') {
-    if (e.key === '1') {
-      engine.submitAnswer('same');
-    } else if (e.key === '2') {
-      engine.submitAnswer('different');
+// Prevent iframe host-page scrolling on wheel / Space / Arrow keys (CrazyGames HTML5 QA)
+window.addEventListener(
+  'wheel',
+  (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('dialog[open], .summary-table-wrap')) {
+      return;
     }
-  }
-});
+    e.preventDefault();
+  },
+  { passive: false },
+);
+
+// Keyboard shortcuts for view toggle, mute, and quick answering
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const active = document.activeElement;
+    const typingInField =
+      active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+
+    if (
+      !typingInField &&
+      (e.code === 'Space' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight')
+    ) {
+      const noDialogOpenForScroll =
+        !dialogStart.open &&
+        !dialogEndConfirm.open &&
+        !dialogLeaderboard.open &&
+        !dialogReveal.open &&
+        !dialogSummary.open;
+      if (noDialogOpenForScroll) {
+        e.preventDefault();
+      }
+    }
+
+    if (e.repeat) return;
+    const noDialogOpen =
+      !dialogStart.open &&
+      !dialogEndConfirm.open &&
+      !dialogLeaderboard.open &&
+      !dialogReveal.open &&
+      !dialogSummary.open;
+    if (noDialogOpen && (e.key === 'm' || e.key === 'M')) {
+      engine.toggleMute();
+    }
+    if (noDialogOpen && (e.key === 'v' || e.key === 'V')) {
+      engine.toggleCameraMode();
+    }
+    if (noDialogOpen && engine.getPhase() === 'inspect') {
+      if (e.key === '1') {
+        engine.submitAnswer('same');
+      } else if (e.key === '2') {
+        engine.submitAnswer('different');
+      }
+    }
+  },
+  { passive: false },
+);
 
 // Open start modal on load
 dialogStart.showModal();
