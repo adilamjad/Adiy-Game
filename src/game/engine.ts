@@ -247,9 +247,8 @@ export class GameEngine {
     const correctCount = this.outcomes.filter((o) => o.correct).length;
     const levelsCompleted = this.outcomes.length;
 
-    // Classic requires finishing all 10 levels to rank; Endless ranks whenever at least 1 level was played
-    const eligibleForLeaderboard =
-      this.gameMode === 'classic' ? !endedEarly && levelsCompleted === LEVELS.length : levelsCompleted >= 1;
+    // Any run with at least 1 completed level can qualify for the Top 20 if its score is high enough
+    const eligibleForLeaderboard = levelsCompleted >= 1;
 
     this.callbacks.onGameComplete({
       gameMode: this.gameMode,

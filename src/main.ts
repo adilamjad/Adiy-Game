@@ -396,9 +396,7 @@ function showSummaryDialog(summary: GameCompletionSummary): void {
   summaryTimeTag.textContent = `${summary.levelsCompleted} lvls · ${formatElapsedTime(summary.totalElapsedSeconds)}`;
 
   let rank = `Completed ${summary.levelsCompleted} level${summary.levelsCompleted === 1 ? '' : 's'} (${summary.correctCount} correct).`;
-  if (summary.endedEarly && summary.gameMode === 'classic') {
-    rank = `Ended early after ${summary.levelsCompleted} of 10 rooms (${summary.correctCount} correct). Finish all 10 levels to qualify for the Classic Global Top 20.`;
-  } else if (summary.endedEarly && summary.gameMode === 'endless' && summary.levelsCompleted === 0) {
+  if (summary.levelsCompleted === 0) {
     rank = 'Ended before completing Level 1. Complete at least 1 room to post a score!';
   } else if (summary.finalScore >= 1800) {
     rank = `Master Recall! ${summary.correctCount} of ${summary.levelsCompleted} rooms nailed at blazing speed.`;
@@ -480,7 +478,7 @@ async function hydrateSummaryLeaderboard(summary: GameCompletionSummary): Promis
       ? `Your run beats the ${modeName} ${scope} Top 20 cutoff — enter your name above to lock it in!`
       : summary.eligibleForLeaderboard
         ? `${modeName} ${scope} Top 20 (ties broken by fastest completion time).`
-        : `${modeName} ${scope} Top 20 (unranked early exit).`;
+        : `${modeName} ${scope} Top 20 (complete at least 1 level to submit a score).`;
   } else {
     summaryLbWrap.hidden = true;
     summaryLbStatus.textContent = makesTop20
@@ -528,10 +526,8 @@ function openEndGameConfirm(): void {
   if (phase === 'title' || phase === 'summary') return;
   engine.setPaused(true);
   crazyGames.gameplayStop();
-  endConfirmCopy.textContent =
-    engine.getGameMode() === 'classic'
-      ? 'You can view your current run summary, but ending Classic Mode before Level 10 will not rank on the Classic Global Top 20.'
-      : 'Ending Endless Mode now will cash out your current points and check if you made the Endless Global Top 20!';
+  const modeName = engine.getGameMode() === 'classic' ? 'Classic' : 'Endless';
+  endConfirmCopy.textContent = `Ending the game now will lock in your current points and check if you made the ${modeName} Global Top 20!`;
   dialogEndConfirm.showModal();
 }
 
