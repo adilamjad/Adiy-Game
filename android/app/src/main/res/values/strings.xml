@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Echo Room</string>
+    <string name="title_activity_main">Echo Room</string>
+    <string name="package_name">com.adilamjad.echoroom</string>
+    <string name="custom_url_scheme">com.adilamjad.echoroom</string>
+</resources>

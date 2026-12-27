@@ -8,13 +8,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "package": "npm run build && node scripts/package-web.mjs",
+    "android:sync": "npm run build && npx cap sync android",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
